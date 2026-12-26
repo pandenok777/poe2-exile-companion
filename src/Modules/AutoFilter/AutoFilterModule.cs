@@ -470,11 +470,12 @@ public sealed class AutoFilterModule : ICompanionModule
 
     private static JsonObject BuildDefaultCategoryMatrix()
     {
-        static JsonObject Tier(bool show, double minVal, string styleTier) => new()
+        static JsonObject Tier(bool show, double minVal, string styleTier, string displayMode = "normal") => new()
         {
             ["show"] = show,
             ["minValue"] = minVal,
             ["styleTier"] = styleTier,
+            ["displayMode"] = displayMode,
             ["soundFile"] = ""
         };
         static JsonObject Cat(string name, string unit, JsonObject c, JsonObject m, JsonObject e) => new()

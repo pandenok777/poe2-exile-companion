@@ -77,8 +77,9 @@ public sealed class MainWindow : Form, IUiPushChannel
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterScreen;
         Size = new Size(1220, 760);
-        MinimumSize = new Size(1040, 660);
-        BackColor = ColorTranslator.FromHtml("#0B0C0E");
+        MinimumSize = new Size(980, 620);
+        Padding = new Padding(5); // 5px resize grip frame around WebView2
+        BackColor = ColorTranslator.FromHtml("#1B1F27");
 
         var icoPath = Path.Combine(appDir, "assets", "icons", "app.ico");
         if (File.Exists(icoPath)) Icon = new Icon(icoPath);
@@ -148,6 +149,28 @@ public sealed class MainWindow : Form, IUiPushChannel
         Location = new Point(_dragOrigin.X + (cur.X - _dragCursorStart.X), _dragOrigin.Y + (cur.Y - _dragCursorStart.Y));
     }
     public void MoveWindowDrag(int dx, int dy) { }
+
+    protected override void WndProc(ref Message m)
+    {
+        const int WM_NCHITTEST = 0x0084;
+        const int HTLEFT = 10, HTRIGHT = 11, HTTOP = 12, HTTOPLEFT = 13, HTTOPRIGHT = 14, HTBOTTOM = 15, HTBOTTOMLEFT = 16, HTBOTTOMRIGHT = 17;
+        base.WndProc(ref m);
+        if (m.Msg == WM_NCHITTEST && WindowState == FormWindowState.Normal)
+        {
+            var pt = PointToClient(new Point(m.LParam.ToInt32()));
+            const int g = 10;
+            bool left = pt.X <= g, right = pt.X >= ClientSize.Width - g;
+            bool top = pt.Y <= g, bottom = pt.Y >= ClientSize.Height - g;
+            if (left && top) m.Result = (IntPtr)HTTOPLEFT;
+            else if (right && top) m.Result = (IntPtr)HTTOPRIGHT;
+            else if (left && bottom) m.Result = (IntPtr)HTBOTTOMLEFT;
+            else if (right && bottom) m.Result = (IntPtr)HTBOTTOMRIGHT;
+            else if (left) m.Result = (IntPtr)HTLEFT;
+            else if (right) m.Result = (IntPtr)HTRIGHT;
+            else if (top) m.Result = (IntPtr)HTTOP;
+            else if (bottom) m.Result = (IntPtr)HTBOTTOM;
+        }
+    }
 
     public void RestoreFromTray()
     {

@@ -389,13 +389,24 @@
       const allSounds = themesList.flatMap(t => (t.sounds || []).map(s => ({ file: s.file, label: `[${t.name}] ${s.title}` })));
       const styleTiers = ['S+', 'S', 'A', 'B', 'C'];
       const tierLabels = [['cheap', 'Дешёвое'], ['medium', 'Среднее'], ['expensive', 'Дорогое']];
+      const displayModes = [
+        ['normal', 'Обычный'],
+        ['compact', 'Компакт'],
+        ['big', 'Крупный'],
+        ['beam_gold', 'Луч: Золотой'],
+        ['beam_red', 'Луч: Красный'],
+        ['beam_cyan', 'Луч: Бирюзовый'],
+        ['beam_green', 'Луч: Зелёный'],
+        ['beam_pink', 'Луч: Розовый']
+      ];
       leftBody = `
         <div class="card">
           <div class="card-title">
-            <span>Категории лута (14 × 3 тира: показ · порог · стиль · звук)</span>
+            <span>Категории лута (14 × 3 тира · автосохранение)</span>
             <div class="row">
-              <button class="btn" id="btn-check-cov" style="padding:4px 8px;font-size:11.5px">Проверить покрытие базы</button>
-              <button class="btn btn-primary" id="btn-save-matrix" style="padding:4px 10px;font-size:11.5px">Сохранить матрицу</button>
+              <button class="btn" id="btn-mx-rand-all" style="padding:4px 8px;font-size:11.5px">🎲 Рандом</button>
+              <button class="btn" id="btn-check-cov" style="padding:4px 8px;font-size:11.5px">Покрытие базы</button>
+              <button class="btn btn-primary" id="btn-save-matrix" style="padding:4px 10px;font-size:11.5px">Сохранить</button>
             </div>
           </div>
           <label class="row" style="margin-bottom:8px;gap:6px;cursor:pointer;font-size:12px">
@@ -405,23 +416,25 @@
           <div id="cov-result" class="screen-sub" style="margin-bottom:8px"></div>
           <div style="max-height:420px;overflow-y:auto;padding-right:4px">
             <table class="tbl" style="font-size:11.5px">
-              <thead><tr><th>Категория</th><th>Тир</th><th>Показ</th><th>От (${'порог'})</th><th>Стиль</th><th>Звук (кастом)</th></tr></thead>
+              <thead><tr><th>Категория</th><th>Тир</th><th>Показ</th><th>От</th><th>Стиль</th><th>Вид лута</th><th>Звук (кастом)</th></tr></thead>
               <tbody>
                 ${Object.entries(mat).map(([cid, cat]) => tierLabels.map(([tk, tLbl], idx) => {
-                  const row = cat[tk] || { show: true, minValue: 0, styleTier: 'B', soundFile: '' };
+                  const row = cat[tk] || { show: true, minValue: 0, styleTier: 'B', displayMode: 'normal', soundFile: '' };
                   return `<tr data-mc="${cid}" data-mt="${tk}">
                     ${idx === 0 ? `<td rowspan="3" style="vertical-align:top;padding-top:8px"><b>${cat.name}</b><div class="screen-sub">${cat.unit || ''}</div></td>` : ''}
                     <td><span class="pc-tier">${tLbl}</span></td>
                     <td style="text-align:center"><input type="checkbox" class="mx-show" ${row.show ? 'checked' : ''}/></td>
-                    <td><input class="input mono mx-min" type="number" style="width:62px;padding:2px 4px" value="${row.minValue ?? 0}"/></td>
-                    <td><select class="select mx-style" style="padding:2px 4px;font-size:11px">${styleTiers.map(st => `<option value="${st}" ${row.styleTier === st ? 'selected' : ''}>${st}</option>`).join('')}</select></td>
+                    <td><input class="input mono mx-min" type="number" style="width:54px;padding:2px 4px" value="${row.minValue ?? 0}"/></td>
+                    <td><select class="select mx-style" style="padding:2px 3px;font-size:11px">${styleTiers.map(st => `<option value="${st}" ${row.styleTier === st ? 'selected' : ''}>${st}</option>`).join('')}</select></td>
+                    <td><select class="select mx-display" style="padding:2px 3px;font-size:11px;max-width:110px">${displayModes.map(([dm, dLbl]) => `<option value="${dm}" ${(row.displayMode || 'normal') === dm ? 'selected' : ''}>${dLbl}</option>`).join('')}</select></td>
                     <td>
                       <div class="row" style="gap:3px">
-                        <select class="select mx-snd" style="max-width:160px;padding:2px 4px;font-size:11px">
+                        <select class="select mx-snd" style="max-width:135px;padding:2px 3px;font-size:11px">
                           <option value="">По теме</option>
                           ${allSounds.map(s => `<option value="${s.file}" ${row.soundFile === s.file ? 'selected' : ''}>${s.label}</option>`).join('')}
                         </select>
                         <button class="btn btn-icon mx-play" style="width:22px;height:22px" title="Прослушать">▶</button>
+                        <button class="btn btn-icon mx-rand-row" style="width:22px;height:22px" title="Рандом строки">🎲</button>
                       </div>
                     </td>
                   </tr>`;
@@ -604,7 +617,7 @@
     const unkEl = document.getElementById('af-keep-unk');
     if (unkEl) unkEl.onchange = () => { cfg.keepUnknownNewPatchItems = unkEl.checked; ipc.call('autofilter.saveConfig', { keepUnknownNewPatchItems: unkEl.checked }); };
 
-    // Matrix 14×3 bindings
+    // Matrix 14×3 bindings with INSTANT AUTO-SAVE (never lose sounds on tab switch!)
     const caEl = document.getElementById('af-catchall');
     if (caEl) caEl.onchange = () => { cfg.enableCatchAll = caEl.checked; ipc.call('autofilter.saveConfig', { enableCatchAll: caEl.checked }); };
     const covBtn = document.getElementById('btn-check-cov');
@@ -613,8 +626,7 @@
       const box = document.getElementById('cov-result');
       box.innerHTML = `Известных баз PoE 2: <b>${r.totalKnownBases}</b> · с ценами в базе: <b>${r.pricedCount}</b> · пример без прямой цены: <span class="mono">${(r.uncoveredSample || []).slice(0, 8).join(', ')}</span>`;
     };
-    const saveMxBtn = document.getElementById('btn-save-matrix');
-    if (saveMxBtn) saveMxBtn.onclick = async () => {
+    const collectAndSaveMatrix = async (showToast = false) => {
       const next = JSON.parse(JSON.stringify(cfg.categoryMatrix || {}));
       host.querySelectorAll('tr[data-mc]').forEach(tr => {
         const cid = tr.dataset.mc, tk = tr.dataset.mt;
@@ -623,12 +635,43 @@
           show: tr.querySelector('.mx-show').checked,
           minValue: +tr.querySelector('.mx-min').value || 0,
           styleTier: tr.querySelector('.mx-style').value,
+          displayMode: tr.querySelector('.mx-display')?.value || 'normal',
           soundFile: tr.querySelector('.mx-snd').value
         };
       });
       cfg.categoryMatrix = next;
       await ipc.call('autofilter.saveCategoryMatrix', next);
-      toast('Матрица 14×3 сохранена! Нажмите «Собрать и установить в PoE 2».');
+      if (showToast) toast('Матрица 14×3 сохранена! Нажмите «Собрать и установить в PoE 2».');
+    };
+    host.querySelectorAll('tr[data-mc] input, tr[data-mc] select').forEach(el => {
+      el.onchange = () => collectAndSaveMatrix(false);
+    });
+    const saveMxBtn = document.getElementById('btn-save-matrix');
+    if (saveMxBtn) saveMxBtn.onclick = () => collectAndSaveMatrix(true);
+
+    const mxPoolSounds = themesList.flatMap(t => t.sounds || []).map(s => s.file);
+    const mxDisplayKeys = ['normal', 'compact', 'big', 'beam_gold', 'beam_red', 'beam_cyan', 'beam_green', 'beam_pink'];
+    const mxStyleKeys = ['S+', 'S', 'A', 'B', 'C'];
+    const randomizeRow = (tr) => {
+      tr.querySelector('.mx-style').value = mxStyleKeys[Math.floor(Math.random() * mxStyleKeys.length)];
+      const disp = tr.querySelector('.mx-display');
+      if (disp) disp.value = mxDisplayKeys[Math.floor(Math.random() * mxDisplayKeys.length)];
+      if (mxPoolSounds.length > 0) tr.querySelector('.mx-snd').value = mxPoolSounds[Math.floor(Math.random() * mxPoolSounds.length)];
+    };
+    host.querySelectorAll('.mx-rand-row').forEach(btn => {
+      btn.onclick = async () => {
+        const tr = btn.closest('tr');
+        randomizeRow(tr);
+        await collectAndSaveMatrix(false);
+        const f = tr.querySelector('.mx-snd').value;
+        if (f) playSoundFile(f, tr.dataset.mc + ' / ' + tr.dataset.mt, cfg.soundVolume ?? 220);
+      };
+    });
+    const randAllBtn = document.getElementById('btn-mx-rand-all');
+    if (randAllBtn) randAllBtn.onclick = async () => {
+      host.querySelectorAll('tr[data-mc]').forEach(randomizeRow);
+      await collectAndSaveMatrix(false);
+      toast('Все строки матрицы перемешаны и сохранены!');
     };
     host.querySelectorAll('.mx-play').forEach(btn => {
       btn.onclick = () => {
