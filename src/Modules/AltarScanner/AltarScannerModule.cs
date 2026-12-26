@@ -318,13 +318,16 @@ public sealed class AltarScannerModule : ICompanionModule
                         }
                         catch { screenVisible = false; }
                     }
-                    _activeEngineStatus = screenVisible ? $"Память + Иконки ({_iconMatcher.LoadedCount})" : "Окно Дары закрыто";
+                    _activeEngineStatus = screenVisible
+                        ? (memItems.Count > 0 ? $"Память (прямой список: {memItems.Count})" : $"Память + Иконки ({_iconMatcher.LoadedCount})")
+                        : "Окно Дары закрыто";
                     if (screenVisible)
                     {
-                        var iconItems = MatchAltarGridByIcons(rect, winW, winH);
-                        _lastMatches = iconItems;
-                        _overlay?.UpdateItems(iconItems, $"{memNote} · иконок: {iconItems.Count}", show: true);
-                        return iconItems;
+                        var shown = memItems.Count > 0 ? memItems : MatchAltarGridByIcons(rect, winW, winH);
+                        _lastMatches = shown;
+                        var subtitle = memItems.Count > 0 ? memNote : $"{memNote} · иконок: {shown.Count}";
+                        _overlay?.UpdateItems(shown, subtitle, show: true);
+                        return shown;
                     }
                     else
                     {
@@ -440,8 +443,6 @@ public sealed class AltarScannerModule : ICompanionModule
     {
         if (!_ctx.IsAdmin) return (false, false, new(), "нужны права Админа");
         var offsets = Offsets.Load(_ctx.Config.OffsetsPath);
-        if (offsets.Ritual_UiStateOffset == 0 || offsets.Ritual_ItemsVectorOffset == 0)
-            return (false, false, new(), "оффсеты Ритуала не заданы в offsets.json");
 
         try
         {
@@ -453,93 +454,187 @@ public sealed class AltarScannerModule : ICompanionModule
             long inGameState = mem.ReadPtrRaw(mem.GameStateAddress + offsets.GameState_States + offsets.InGameStateIndex * offsets.GameState_StateStride);
             if (inGameState <= 0x10000) return (false, false, new(), "не в игре");
 
-            long uiRoot = mem.ReadPtrRaw(inGameState + offsets.Ritual_UiStateOffset);
-            if (uiRoot <= 0x10000) return (false, false, new(), "UI-корень не найден");
+            // Self-healing RitualWindow lookup:
+            // InGameState + 0x308 = InGameUI Elements root -> vec(0x48)[80] = RitualWindow
+            // Verified by child[9]+0x98 == "layby_pay_button" or child[15]+0x98 == "tribute_button"
+            static bool IsHeap(long p) => p >= 0x10000000000L && p <= 0x7FFFFFFFFFFFL;
 
-            long vecBeg = mem.ReadPtrRaw(uiRoot + offsets.Ritual_ItemsVectorOffset);
-            long vecEnd = mem.ReadPtrRaw(uiRoot + offsets.Ritual_ItemsVectorOffset + 8);
-            long count = (vecEnd - vecBeg) / 8;
-            if (vecBeg <= 0x10000 || count <= 0 || count > 200)
-                return (true, false, new(), "Окно Дары закрыто");
-
-            string? tributeText = null;
-            for (int i = 0; i < Math.Min(count, 40); i++)
+            bool IsRitualWindow(long el)
             {
-                long child = mem.ReadPtrRaw(vecBeg + i * 8);
-                if (child <= 0x10000) continue;
-                long inner = mem.ReadPtrRaw(child + offsets.Ritual_WindowIsVisible);
-                if (inner <= 0x10000) continue;
-                long strPtr = mem.ReadPtrRaw(inner + 0xB8);
-                if (strPtr <= 0x10000) continue;
-                var txt = mem.ReadUtf16Raw(strPtr, 40);
-                if (!string.IsNullOrWhiteSpace(txt) &&
-                    (txt.Contains("дани", StringComparison.OrdinalIgnoreCase) || txt.Contains("tribute", StringComparison.OrdinalIgnoreCase)))
+                if (!IsHeap(el)) return false;
+                long cs = mem.ReadPtrRaw(el + 0x10);
+                long ce = mem.ReadPtrRaw(el + 0x18);
+                long cnt = (ce - cs) / 8;
+                if (!IsHeap(cs) || cnt < 10 || cnt > 40) return false;
+                for (int j = 0; j < cnt; j++)
                 {
-                    tributeText = txt;
-                    break;
+                    long ch = mem.ReadPtrRaw(cs + j * 8);
+                    if (!IsHeap(ch)) continue;
+                    long namePtr = mem.ReadPtrRaw(ch + 0x98);
+                    if (!IsHeap(namePtr)) continue;
+                    var nm = mem.ReadUtf16Raw(namePtr, 28);
+                    if (nm == "layby_pay_button" || nm == "tribute_button") return true;
+                }
+                return false;
+            }
+
+            long uiElementsRoot = mem.ReadPtrRaw(inGameState + 0x308);
+            if (!IsHeap(uiElementsRoot))
+                return (false, false, new(), "UI-корень (IGS+0x308) не найден");
+
+            long vecBeg = mem.ReadPtrRaw(uiElementsRoot + 0x48);
+            long vecEnd = mem.ReadPtrRaw(uiElementsRoot + 0x50);
+            long rootCount = (vecEnd - vecBeg) / 8;
+            if (!IsHeap(vecBeg) || rootCount <= 0 || rootCount > 400)
+                return (false, false, new(), "вектор элементов UI пуст");
+
+            long ritualWin = 0;
+            if (rootCount > 80)
+            {
+                long cand80 = mem.ReadPtrRaw(vecBeg + 80 * 8);
+                if (IsRitualWindow(cand80)) ritualWin = cand80;
+            }
+            if (ritualWin == 0)
+            {
+                for (int i = 0; i < rootCount; i++)
+                {
+                    long cand = mem.ReadPtrRaw(vecBeg + i * 8);
+                    if (IsRitualWindow(cand)) { ritualWin = cand; break; }
+                }
+            }
+            if (ritualWin == 0)
+                return (true, false, new(), "Окно Дары не создано");
+
+            // Find RitualGrid child (normally child[13], verified by slots having entity+0x08+0x08 starting with "Metadata/Items/")
+            long rwBeg = mem.ReadPtrRaw(ritualWin + 0x10);
+            long rwEnd = mem.ReadPtrRaw(ritualWin + 0x18);
+            long rwCount = (rwEnd - rwBeg) / 8;
+            if (!IsHeap(rwBeg) || rwCount <= 0 || rwCount > 40)
+                return (true, false, new(), "Сетка Даров пуста");
+
+            long gridEl = 0;
+            bool LooksLikeItemGrid(long el, out long gBeg, out long gCnt)
+            {
+                gBeg = 0; gCnt = 0;
+                if (!IsHeap(el)) return false;
+                gBeg = mem.ReadPtrRaw(el + 0x10);
+                long gEnd = mem.ReadPtrRaw(el + 0x18);
+                gCnt = (gEnd - gBeg) / 8;
+                if (!IsHeap(gBeg) || gCnt <= 0 || gCnt > 64) return false;
+                long slot0 = mem.ReadPtrRaw(gBeg);
+                if (!IsHeap(slot0)) return false;
+                long ent0 = mem.ReadPtrRaw(slot0 + 0x4E0);
+                if (!IsHeap(ent0)) return false;
+                long det0 = mem.ReadPtrRaw(ent0 + 0x08);
+                if (!IsHeap(det0)) return false;
+                var mp = mem.ReadUtf16Raw(mem.ReadPtrRaw(det0 + 0x08), 64);
+                return mp.StartsWith("Metadata/Items/", StringComparison.OrdinalIgnoreCase);
+            }
+
+            long gridBeg = 0, gridCnt = 0;
+            if (rwCount > 13 && LooksLikeItemGrid(mem.ReadPtrRaw(rwBeg + 13 * 8), out gridBeg, out gridCnt))
+                gridEl = mem.ReadPtrRaw(rwBeg + 13 * 8);
+            else
+            {
+                for (int i = 0; i < rwCount; i++)
+                {
+                    long ch = mem.ReadPtrRaw(rwBeg + i * 8);
+                    if (LooksLikeItemGrid(ch, out gridBeg, out gridCnt)) { gridEl = ch; break; }
                 }
             }
 
-            if (tributeText is not null)
+            if (gridEl == 0 || gridCnt == 0)
+                return (true, false, new(), "Сетка наград не найдена");
+
+            // Read all items directly from memory: slot -> +0x4E0 entity -> details path + comp[0]+0x10+0x30 RU display name
+            var items = new List<AltarOverlayItem>();
+            for (int i = 0; i < Math.Min(gridCnt, 40); i++)
             {
-                // Extract live item metadata / 2D icon names from the open Ritual UI root (IGS+0x5C0)
-                var extracted = new List<AltarOverlayItem>();
-                var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                var visited = new HashSet<long>();
+                long slot = mem.ReadPtrRaw(gridBeg + i * 8);
+                if (!IsHeap(slot)) continue;
+                long ent = mem.ReadPtrRaw(slot + 0x4E0);
+                if (!IsHeap(ent)) continue;
 
-                void ScanForItems(long node, int depth)
+                long det = mem.ReadPtrRaw(ent + 0x08);
+                string metaPath = IsHeap(det) ? mem.ReadUtf16Raw(mem.ReadPtrRaw(det + 0x08), 110) : "";
+
+                string ruName = "";
+                long compsBeg = mem.ReadPtrRaw(ent + 0x10);
+                if (IsHeap(compsBeg))
                 {
-                    if (depth > 3 || extracted.Count >= 16 || node <= 0x10000000000 || node >= 0x7FFFFFFFFFFF || !visited.Add(node)) return;
-                    var nb = new byte[0x160];
-                    if (!mem.ReadBytesRaw(node, nb, out int nr) || nr < 0x50) return;
-
-                    for (int o = 0; o < nr - 8; o += 8)
+                    long comp0 = mem.ReadPtrRaw(compsBeg);
+                    if (IsHeap(comp0))
                     {
-                        long p = BitConverter.ToInt64(nb, o);
-                        if (p <= 0x10000000000 || p >= 0x7FFFFFFFFFFF) continue;
-
-                        if (o == 0x140 || o == 0xB8 || o == 0x138)
+                        long baseInfo = mem.ReadPtrRaw(comp0 + 0x10);
+                        if (IsHeap(baseInfo))
                         {
-                            var st = mem.ReadUtf16Raw(p, 72);
-                            if (st.Length >= 8 && (st.Contains("Metadata/Items/", StringComparison.OrdinalIgnoreCase) || st.Contains("Art/2DItems/", StringComparison.OrdinalIgnoreCase)))
-                            {
-                                var cleanKey = ExtractItemNameFromPath(st);
-                                if (!string.IsNullOrEmpty(cleanKey) && seenKeys.Add(cleanKey))
-                                {
-                                    var matched = MatchByCleanName(cleanKey);
-                                    if (matched is not null) extracted.Add(matched);
-                                }
-                                continue;
-                            }
-                        }
-
-                        if (depth < 2 && o >= 0x18 && o + 8 < nr - 8)
-                        {
-                            long e = BitConverter.ToInt64(nb, o + 8);
-                            long diff = e - p;
-                            if (e > 0x10000000000 && e < 0x7FFFFFFFFFFF && diff >= 8 && diff <= 40 * 8 && diff % 8 == 0)
-                            {
-                                int cnt = (int)(diff / 8);
-                                for (int j = 0; j < Math.Min(cnt, 20); j++)
-                                {
-                                    long el = mem.ReadPtrRaw(p + j * 8);
-                                    ScanForItems(el, depth + 1);
-                                }
-                                continue;
-                            }
+                            long namePtr = mem.ReadPtrRaw(baseInfo + 0x30);
+                            if (IsHeap(namePtr)) ruName = mem.ReadUtf16Raw(namePtr, 64).Trim();
                         }
                     }
                 }
 
-                // Scan ONLY the open Ritual panel vector elements so we don't mix unrelated UI
-                for (int i = 0; i < Math.Min(count, 40); i++)
-                    ScanForItems(mem.ReadPtrRaw(vecBeg + i * 8), 0);
+                string enName = "";
+                if (!string.IsNullOrEmpty(ruName) && _ctx.Economy.RuToEnItem.TryGetValue(ruName, out var mappedEn))
+                    enName = mappedEn;
 
-                var sorted = extracted.OrderByDescending(x => x.PriceDiv).Take(12).ToList();
-                return (true, true, sorted, $"Дары · {tributeText} · {sorted.Count} поз.");
+                AltarOverlayItem? priced = null;
+                if (!string.IsNullOrEmpty(enName))
+                    priced = MatchByCleanName(enName);
+                if ((priced is null || priced.PriceDiv <= 0) && !string.IsNullOrEmpty(ruName))
+                {
+                    var tryRu = MatchByCleanName(ruName);
+                    if (tryRu is not null && tryRu.PriceDiv > 0) priced = tryRu;
+                }
+                if ((priced is null || priced.PriceDiv <= 0) && !string.IsNullOrEmpty(metaPath))
+                {
+                    var tryMeta = MatchByCleanName(ExtractItemNameFromPath(metaPath));
+                    if (tryMeta is not null && tryMeta.PriceDiv > 0) priced = tryMeta;
+                }
+
+                string displayLabel = !string.IsNullOrEmpty(ruName)
+                    ? ruName
+                    : (!string.IsNullOrEmpty(enName) ? enName : ExtractItemNameFromPath(metaPath));
+                if (string.IsNullOrWhiteSpace(displayLabel)) continue;
+
+                if (priced is not null && priced.PriceDiv > 0)
+                    items.Add(new AltarOverlayItem(displayLabel, priced.PriceText, priced.CurrencyKey, priced.PriceDiv, priced.Tag));
+                else
+                    items.Add(new AltarOverlayItem(displayLabel, "—", "", 0, "База"));
             }
 
-            return (true, false, new(), "Окно Дары закрыто");
+            // Optional Tribute string from legacy IGS+0x5C0 pointer if available
+            string tributeLabel = "";
+            if (offsets.Ritual_UiStateOffset != 0 && offsets.Ritual_ItemsVectorOffset != 0)
+            {
+                long tRoot = mem.ReadPtrRaw(inGameState + offsets.Ritual_UiStateOffset);
+                if (IsHeap(tRoot))
+                {
+                    long tBeg = mem.ReadPtrRaw(tRoot + offsets.Ritual_ItemsVectorOffset);
+                    long tEnd = mem.ReadPtrRaw(tRoot + offsets.Ritual_ItemsVectorOffset + 8);
+                    long tCnt = (tEnd - tBeg) / 8;
+                    if (IsHeap(tBeg) && tCnt > 0 && tCnt <= 200)
+                    {
+                        for (int i = 0; i < Math.Min(tCnt, 40); i++)
+                        {
+                            long ch = mem.ReadPtrRaw(tBeg + i * 8);
+                            if (!IsHeap(ch)) continue;
+                            long inner = mem.ReadPtrRaw(ch + offsets.Ritual_WindowIsVisible);
+                            if (!IsHeap(inner)) continue;
+                            var txt = mem.ReadUtf16Raw(mem.ReadPtrRaw(inner + 0xB8), 40);
+                            if (!string.IsNullOrWhiteSpace(txt) &&
+                                (txt.Contains("дани", StringComparison.OrdinalIgnoreCase) || txt.Contains("tribute", StringComparison.OrdinalIgnoreCase)))
+                            {
+                                tributeLabel = txt + " · ";
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+
+            var sorted = items.OrderByDescending(x => x.PriceDiv).ThenBy(x => x.Name).ToList();
+            return (true, true, sorted, $"Дары · {tributeLabel}{sorted.Count} поз. (из памяти)");
         }
         catch (Exception ex)
         {
