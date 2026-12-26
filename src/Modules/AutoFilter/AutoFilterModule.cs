@@ -37,35 +37,68 @@ public sealed class AutoFilterModule : ICompanionModule
 
     public void RegisterIpcHandlers(IIpcRegistry ipc)
     {
-        ipc.Register("autofilter.getConfig", (_, _) => Task.FromResult<object?>(new
+        ipc.Register("autofilter.getConfig", (_, _) =>
         {
-            config = _ctx.Config.GetModuleSection(Id).DeepClone(),
-            profiles = LoadJsonDir(_profilesDir),
-            styles = LoadJsonDir(_stylesDir),
-            sounds = LoadSoundManifest(),
-            chanceBases = _ctx.Economy.Current.Items
-                .Where(u => u.IsUnique && u.IsChanceable && u.PriceChaos >= 1.0)
-                .GroupBy(u => u.BaseType, StringComparer.OrdinalIgnoreCase)
-                .Select(g =>
-                {
-                    var top = g.OrderByDescending(x => x.PriceDivine).First();
-                    // Estimated market value of the white chance base in chaos (~0.8% of top unique outcome, min 1c)
-                    double estBaseChaos = Math.Round(Math.Max(1.0, top.PriceChaos * 0.008), 1);
-                    return new
+            var cfg = _ctx.Config.GetModuleSection(Id);
+            if (cfg["categoryMatrix"] is null)
+            {
+                cfg["categoryMatrix"] = BuildDefaultCategoryMatrix();
+                _ctx.Config.Save();
+            }
+            return Task.FromResult<object?>(new
+            {
+                config = cfg.DeepClone(),
+                profiles = LoadJsonDir(_profilesDir),
+                styles = LoadJsonDir(_stylesDir),
+                sounds = LoadSoundManifest(),
+                chanceBases = _ctx.Economy.Current.Items
+                    .Where(u => u.IsUnique && u.IsChanceable && u.PriceChaos >= 1.0)
+                    .GroupBy(u => u.BaseType, StringComparer.OrdinalIgnoreCase)
+                    .Select(g =>
                     {
-                        baseEn = top.BaseType,
-                        baseRu = _ctx.Economy.EnToRuItem.TryGetValue(top.BaseType, out var br) ? br : top.BaseType,
-                        uniqueEn = top.Name,
-                        uniqueRu = _ctx.Economy.EnToRuItem.TryGetValue(top.Name, out var ur) ? ur : top.Name,
-                        priceDiv = Math.Round(top.PriceDivine, 2),
-                        priceChaos = Math.Round(top.PriceChaos, 1),
-                        estBaseChaos
-                    };
-                })
-                .OrderByDescending(x => x.priceDiv)
-                .Take(40)
-                .ToList()
-        }));
+                        var top = g.OrderByDescending(x => x.PriceDivine).First();
+                        double estBaseChaos = Math.Round(Math.Max(1.0, top.PriceChaos * 0.008), 1);
+                        return new
+                        {
+                            baseEn = top.BaseType,
+                            baseRu = _ctx.Economy.EnToRuItem.TryGetValue(top.BaseType, out var br) ? br : top.BaseType,
+                            uniqueEn = top.Name,
+                            uniqueRu = _ctx.Economy.EnToRuItem.TryGetValue(top.Name, out var ur) ? ur : top.Name,
+                            priceDiv = Math.Round(top.PriceDivine, 2),
+                            priceChaos = Math.Round(top.PriceChaos, 1),
+                            estBaseChaos
+                        };
+                    })
+                    .OrderByDescending(x => x.priceDiv)
+                    .Take(40)
+                    .ToList()
+            });
+        });
+
+        ipc.Register("autofilter.saveCategoryMatrix", (payload, _) =>
+        {
+            if (payload.HasValue)
+            {
+                var cfg = _ctx.Config.GetModuleSection(Id);
+                cfg["categoryMatrix"] = JsonNode.Parse(payload.Value.GetRawText());
+                _ctx.Config.Save();
+            }
+            return Task.FromResult<object?>(new { saved = true });
+        });
+
+        ipc.Register("autofilter.checkCoverage", (_, _) =>
+        {
+            var eco = _ctx.Economy.Current;
+            var pricedBases = eco.Items.Select(i => i.BaseType).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var valid = _ctx.Economy.ValidBaseTypesEn;
+            var uncovered = valid.Where(b => !pricedBases.Contains(b)).OrderBy(x => x).Take(25).ToList();
+            return Task.FromResult<object?>(new
+            {
+                totalKnownBases = valid.Count,
+                pricedCount = valid.Count(b => pricedBases.Contains(b)),
+                uncoveredSample = uncovered
+            });
+        });
 
         ipc.Register("autofilter.saveConfig", (payload, _) =>
         {
@@ -328,23 +361,33 @@ public sealed class AutoFilterModule : ICompanionModule
         int minUnid = rares["minUnidentifiedTier"]?.GetValue<int>() ?? 4;
         WriteShowBlock($"High-Tier Unidentified Rares (>= Tier {minUnid})", new[] { "Rarity Rare", $"UnidentifiedItemTier >= {minUnid}" }, "B", false);
 
-        // 8. Gold (distinct golden styling + explicit Hide for small piles below threshold!)
-        int minGold = profile["gold"]?["minStackSize"]?.GetValue<int>() ?? 1000;
-        sb.AppendLine($"# Gold >= {minGold}");
-        sb.AppendLine("Show");
-        sb.AppendLine("    BaseType == \"Gold\"");
-        sb.AppendLine($"    StackSize >= {minGold}");
-        sb.AppendLine($"    SetFontSize {Math.Clamp(30 + fontOffset, 18, 45)}");
-        sb.AppendLine("    SetTextColor 235 200 105 255");
-        sb.AppendLine("    SetBorderColor 180 140 60 220");
-        sb.AppendLine("    SetBackgroundColor 22 17 8 220");
-        sb.AppendLine();
-        sb.AppendLine("# Hide small Gold piles");
-        sb.AppendLine("Hide");
-        sb.AppendLine("    BaseType == \"Gold\"");
-        sb.AppendLine("    SetFontSize 18");
-        sb.AppendLine("    DisableDropSound");
-        sb.AppendLine();
+        // 8. Gold (3 configurable tiers by StackSize — ALL visible by default!)
+        var goldMat = cfg["categoryMatrix"]?["gold"]?.AsObject();
+        var gExp = goldMat?["expensive"]?.AsObject();
+        var gMed = goldMat?["medium"]?.AsObject();
+        var gLow = goldMat?["cheap"]?.AsObject();
+        int goldHiMin = gExp?["minValue"]?.GetValue<int>() ?? 2000;
+        int goldMidMin = gMed?["minValue"]?.GetValue<int>() ?? 500;
+        bool goldHiShow = gExp?["show"]?.GetValue<bool>() ?? true;
+        bool goldMidShow = gMed?["show"]?.GetValue<bool>() ?? true;
+        bool goldLowShow = gLow?["show"]?.GetValue<bool>() ?? true;
+
+        void WriteGoldRule(string label, int minAmt, int fsDelta, string txt, string brd, string bg, bool show)
+        {
+            sb.AppendLine($"# {label}");
+            sb.AppendLine(show ? "Show" : "Hide");
+            sb.AppendLine("    BaseType == \"Gold\"");
+            if (minAmt > 1) sb.AppendLine($"    StackSize >= {minAmt}");
+            sb.AppendLine($"    SetFontSize {Math.Clamp(fsDelta + fontOffset, 18, 45)}");
+            sb.AppendLine($"    SetTextColor {txt}");
+            sb.AppendLine($"    SetBorderColor {brd}");
+            sb.AppendLine($"    SetBackgroundColor {bg}");
+            if (!show) sb.AppendLine("    DisableDropSound");
+            sb.AppendLine();
+        }
+        WriteGoldRule($"Gold Expensive (>= {goldHiMin})", goldHiMin, 36, "255 215 90 255", "255 185 40 255", "40 28 8 245", goldHiShow);
+        WriteGoldRule($"Gold Medium (>= {goldMidMin})", goldMidMin, 31, "235 200 105 255", "180 140 60 220", "22 17 8 220", goldMidShow);
+        WriteGoldRule("Gold Small (all piles)", 1, 25, "205 178 110 230", "110 90 45 160", "16 12 6 180", goldLowShow);
 
         // 9. Patch-safety unknown items (only genuinely unrecognized new-patch stackables reach here!)
         if (keepUnknown)
@@ -352,7 +395,22 @@ public sealed class AutoFilterModule : ICompanionModule
             WriteShowBlock("Patch-Safety: Unrecognized New-Patch Stackables", new[] { "Class == \"Stackable Currency\" \"Omen\" \"Map Fragments\"" }, "B", true);
         }
 
-        // 10. Final Hide
+        // 10. Catch-All Safety Rule (never silently miss an unknown item in a new patch!)
+        bool enableCatchAll = cfg["enableCatchAll"]?.GetValue<bool>() ?? true;
+        if (enableCatchAll)
+        {
+            sb.AppendLine("# Catch-All: Unmatched items (Debug / Safety)");
+            sb.AppendLine("Show");
+            sb.AppendLine("    Rarity Rare Unique");
+            sb.AppendLine($"    SetFontSize {Math.Clamp(30 + fontOffset, 18, 45)}");
+            sb.AppendLine("    SetTextColor 255 120 255 255");
+            sb.AppendLine("    SetBorderColor 255 60 255 255");
+            sb.AppendLine("    SetBackgroundColor 35 8 35 235");
+            sb.AppendLine("    MinimapIcon 2 Pink Diamond");
+            sb.AppendLine();
+        }
+
+        // 11. Final Hide
         sb.AppendLine("# Hide everything else");
         sb.AppendLine("Hide");
         sb.AppendLine("    SetFontSize 18");
@@ -408,6 +466,42 @@ public sealed class AutoFilterModule : ICompanionModule
             throw new InvalidOperationException("FilterValidator: Обнаружен устаревший тег MapTier вместо WaystoneTier!");
         if (content.Contains("BaseType == \"\"", StringComparison.Ordinal))
             throw new InvalidOperationException("FilterValidator: Обнаружен пустой BaseType!");
+    }
+
+    private static JsonObject BuildDefaultCategoryMatrix()
+    {
+        static JsonObject Tier(bool show, double minVal, string styleTier) => new()
+        {
+            ["show"] = show,
+            ["minValue"] = minVal,
+            ["styleTier"] = styleTier,
+            ["soundFile"] = ""
+        };
+        static JsonObject Cat(string name, string unit, JsonObject c, JsonObject m, JsonObject e) => new()
+        {
+            ["name"] = name,
+            ["unit"] = unit,
+            ["cheap"] = c,
+            ["medium"] = m,
+            ["expensive"] = e
+        };
+        return new JsonObject
+        {
+            ["currency"] = Cat("Валюта (Currency)", "c", Tier(true, 0, "C"), Tier(true, 5, "A"), Tier(true, 25, "S")),
+            ["gold"] = Cat("Золото (Gold)", "шт", Tier(true, 1, "C"), Tier(true, 500, "B"), Tier(true, 2000, "A")),
+            ["uniques"] = Cat("Уникальные (Uniques)", "c", Tier(false, 0, "C"), Tier(true, 5, "A"), Tier(true, 25, "S")),
+            ["rares"] = Cat("Редкие вещи (Rare)", "ilvl", Tier(false, 0, "C"), Tier(true, 78, "B"), Tier(true, 82, "A")),
+            ["white_bases"] = Cat("Белые базы / Сфера удачи", "c", Tier(false, 0, "C"), Tier(true, 5, "B"), Tier(true, 25, "A")),
+            ["tablets"] = Cat("Плитки Предтеч (Tablets)", "c", Tier(true, 0, "B"), Tier(true, 5, "A"), Tier(true, 20, "S")),
+            ["waystones"] = Cat("Камни пути (Waystones)", "T", Tier(false, 1, "C"), Tier(true, 13, "B"), Tier(true, 15, "A")),
+            ["jewels"] = Cat("Самоцветы (Jewels)", "c", Tier(true, 0, "C"), Tier(true, 5, "A"), Tier(true, 25, "S")),
+            ["gems"] = Cat("Камни умений (Gems / Uncut)", "ур", Tier(false, 1, "C"), Tier(true, 18, "B"), Tier(true, 20, "A")),
+            ["runes"] = Cat("Руны и Ядра душ", "c", Tier(true, 0, "C"), Tier(true, 5, "A"), Tier(true, 25, "S")),
+            ["essences"] = Cat("Эссенции (Essences)", "c", Tier(true, 0, "C"), Tier(true, 5, "B"), Tier(true, 20, "A")),
+            ["league"] = Cat("Фрагменты / Ритуал / Разлом / Делириум", "c", Tier(true, 0, "C"), Tier(true, 5, "A"), Tier(true, 25, "S")),
+            ["flasks"] = Cat("Фласки и Обереги", "Q", Tier(false, 0, "C"), Tier(true, 15, "B"), Tier(true, 20, "A")),
+            ["quest"] = Cat("Квестовые и особые", "—", Tier(true, 0, "A"), Tier(true, 0, "A"), Tier(true, 0, "S"))
+        };
     }
 
     private static string FormatRgba(JsonNode? node)

@@ -39,6 +39,7 @@ public sealed class AltarScannerModule : ICompanionModule
     private List<AltarOverlayItem> _lastMatches = new();
     private byte[]? _lastHash;
     private int _scanBusy;
+    private bool _pinnedPreview;
 
     public void AttachOverlay(AltarOverlayForm overlay)
     {
@@ -90,17 +91,19 @@ public sealed class AltarScannerModule : ICompanionModule
 
         ipc.Register("altar.toggleOverlayPreview", (_, _) =>
         {
+            _pinnedPreview = true;
             _overlay?.UpdateItems(new[]
             {
-                new AltarOverlayItem("Astramentis", "42", "div", 42, "Топ"),
-                new AltarOverlayItem("Divine Orb", "1", "div", 1, "Топ"),
-                new AltarOverlayItem("Chaos Orb", "1", "c", 0.04, "Продать")
-            }, "Предпросмотр (тащите ЛКМ)", show: true);
+                new AltarOverlayItem("[ТЕСТ] Divine Orb", "1", "div", 1, "Топ"),
+                new AltarOverlayItem("[ТЕСТ] Chaos Orb", "10", "c", 0.4, "Продать"),
+                new AltarOverlayItem("[ТЕСТ] Exalted Orb", "5", "ex", 0.02, "Мелочь")
+            }, "ТЕСТ (тащите ЛКМ · не закроется само)", show: true);
             return Task.FromResult<object?>(new { ok = true });
         });
 
         ipc.Register("altar.hideOverlay", (_, _) =>
         {
+            _pinnedPreview = false;
             _overlay?.HideOverlay();
             return Task.FromResult<object?>(new { ok = true });
         });
@@ -172,9 +175,10 @@ public sealed class AltarScannerModule : ICompanionModule
         bool poeFg = Win32Input.IsPoe2Foreground(new[] { "PathOfExileSteam", "PathOfExile" }, out _);
         if (!poeFg)
         {
-            _overlay?.HideOverlay();
+            if (!_pinnedPreview) _overlay?.HideOverlay();
             return;
         }
+        _pinnedPreview = false;
 
         int intervalSec = Math.Clamp(cfg["scanIntervalSec"]?.GetValue<int>() ?? 2, 1, 15);
         if ((DateTime.UtcNow - _lastTick).TotalSeconds < intervalSec) return;
@@ -196,11 +200,17 @@ public sealed class AltarScannerModule : ICompanionModule
             int winH = rect.Bottom - rect.Top;
             if (winW < 640 || winH < 480) return _lastMatches;
 
-            // Default Altar / Ritual window region (left-center of PoE 2 screen)
-            int x = rect.Left + (int)(winW * 0.06);
-            int y = rect.Top + (int)(winH * 0.12);
-            int w = (int)(winW * 0.46);
-            int h = (int)(winH * 0.72);
+            var cfg = _ctx.Config.GetModuleSection(Id);
+            double rx = Math.Clamp(cfg["regionX"]?.GetValue<double>() ?? 6.0, 0, 80) / 100.0;
+            double ry = Math.Clamp(cfg["regionY"]?.GetValue<double>() ?? 14.0, 0, 80) / 100.0;
+            double rw = Math.Clamp(cfg["regionW"]?.GetValue<double>() ?? 42.0, 10, 95) / 100.0;
+            double rh = Math.Clamp(cfg["regionH"]?.GetValue<double>() ?? 68.0, 10, 95) / 100.0;
+            bool alwaysShow = cfg["alwaysShowOverlay"]?.GetValue<bool>() ?? true;
+
+            int x = rect.Left + (int)(winW * rx);
+            int y = rect.Top + (int)(winH * ry);
+            int w = Math.Min(winW - (x - rect.Left), (int)(winW * rw));
+            int h = Math.Min(winH - (y - rect.Top), (int)(winH * rh));
 
             using var bmp = new Bitmap(w, h, PixelFormat.Format24bppRgb);
             using (var g = Graphics.FromImage(bmp))
@@ -217,27 +227,29 @@ public sealed class AltarScannerModule : ICompanionModule
             var ocrText = await RunWindowsOcrAsync(tmpPng);
             try { File.Delete(tmpPng); } catch { }
 
+            int wordCount = string.IsNullOrWhiteSpace(ocrText)
+                ? 0
+                : ocrText.Split(new[] { ' ', '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries).Length;
+
             if (string.IsNullOrWhiteSpace(ocrText))
             {
-                if (!force) _overlay?.HideOverlay();
-                return _lastMatches;
+                if (alwaysShow || force)
+                    _overlay?.UpdateItems(Array.Empty<AltarOverlayItem>(), $"Скан {DateTime.Now:HH:mm:ss} · 0 слов (текст не найден)", show: true);
+                else
+                    _overlay?.HideOverlay();
+                return new List<AltarOverlayItem>();
             }
 
-            var cfg = _ctx.Config.GetModuleSection(Id);
             double minChaos = cfg["minChaosFilter"]?.GetValue<double>() ?? 1.0;
 
             var found = MatchItemsFromText(ocrText, minChaos);
             _lastMatches = found;
 
-            if (found.Count > 0 || force)
-            {
-                var status = changed ? $"Обновлено {DateTime.Now:HH:mm:ss} (реролл/скан)" : $"Скан {DateTime.Now:HH:mm:ss}";
-                _overlay?.UpdateItems(found, status, show: found.Count > 0 || force);
-            }
+            var status = $"Скан {DateTime.Now:HH:mm:ss} · {wordCount} слов · {found.Count} топ";
+            if (found.Count > 0 || alwaysShow || force)
+                _overlay?.UpdateItems(found, status, show: true);
             else
-            {
                 _overlay?.HideOverlay();
-            }
 
             return found;
         }

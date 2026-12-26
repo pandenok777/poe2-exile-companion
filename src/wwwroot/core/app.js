@@ -384,6 +384,52 @@
             <input class="input mono" id="p-wl" value="${(wb.customCraftWhitelist || []).join(', ')}"/>
           </div>
         </div>` : `<div class="screen-sub" style="margin-top:8px">Переключите сверху на <b>«Расширенные»</b>, чтобы менять пороги цен, белые базы, Waystones и Unidentified Tier.</div>`}`;
+    } else if (state.afTab === 'matrix') {
+      const mat = cfg.categoryMatrix || {};
+      const allSounds = themesList.flatMap(t => (t.sounds || []).map(s => ({ file: s.file, label: `[${t.name}] ${s.title}` })));
+      const styleTiers = ['S+', 'S', 'A', 'B', 'C'];
+      const tierLabels = [['cheap', 'Дешёвое'], ['medium', 'Среднее'], ['expensive', 'Дорогое']];
+      leftBody = `
+        <div class="card">
+          <div class="card-title">
+            <span>Категории лута (14 × 3 тира: показ · порог · стиль · звук)</span>
+            <div class="row">
+              <button class="btn" id="btn-check-cov" style="padding:4px 8px;font-size:11.5px">Проверить покрытие базы</button>
+              <button class="btn btn-primary" id="btn-save-matrix" style="padding:4px 10px;font-size:11.5px">Сохранить матрицу</button>
+            </div>
+          </div>
+          <label class="row" style="margin-bottom:8px;gap:6px;cursor:pointer;font-size:12px">
+            <input type="checkbox" id="af-catchall" ${cfg.enableCatchAll !== false ? 'checked' : ''}/>
+            <span><b>Catch-All страховка:</b> ярко-розовой рамкой подсвечивать неизвестные редкие/уникальные предметы</span>
+          </label>
+          <div id="cov-result" class="screen-sub" style="margin-bottom:8px"></div>
+          <div style="max-height:420px;overflow-y:auto;padding-right:4px">
+            <table class="tbl" style="font-size:11.5px">
+              <thead><tr><th>Категория</th><th>Тир</th><th>Показ</th><th>От (${'порог'})</th><th>Стиль</th><th>Звук (кастом)</th></tr></thead>
+              <tbody>
+                ${Object.entries(mat).map(([cid, cat]) => tierLabels.map(([tk, tLbl], idx) => {
+                  const row = cat[tk] || { show: true, minValue: 0, styleTier: 'B', soundFile: '' };
+                  return `<tr data-mc="${cid}" data-mt="${tk}">
+                    ${idx === 0 ? `<td rowspan="3" style="vertical-align:top;padding-top:8px"><b>${cat.name}</b><div class="screen-sub">${cat.unit || ''}</div></td>` : ''}
+                    <td><span class="pc-tier">${tLbl}</span></td>
+                    <td style="text-align:center"><input type="checkbox" class="mx-show" ${row.show ? 'checked' : ''}/></td>
+                    <td><input class="input mono mx-min" type="number" style="width:62px;padding:2px 4px" value="${row.minValue ?? 0}"/></td>
+                    <td><select class="select mx-style" style="padding:2px 4px;font-size:11px">${styleTiers.map(st => `<option value="${st}" ${row.styleTier === st ? 'selected' : ''}>${st}</option>`).join('')}</select></td>
+                    <td>
+                      <div class="row" style="gap:3px">
+                        <select class="select mx-snd" style="max-width:160px;padding:2px 4px;font-size:11px">
+                          <option value="">По теме</option>
+                          ${allSounds.map(s => `<option value="${s.file}" ${row.soundFile === s.file ? 'selected' : ''}>${s.label}</option>`).join('')}
+                        </select>
+                        <button class="btn btn-icon mx-play" style="width:22px;height:22px" title="Прослушать">▶</button>
+                      </div>
+                    </td>
+                  </tr>`;
+                }).join('')).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
     } else if (state.afTab === 'sounds') {
       const totalFiles = themesList.reduce((acc, t) => acc + (t.sounds?.length || 0), 0);
       let selectorHtml = '';
@@ -501,6 +547,7 @@
         <div>
           <div class="tabs">
             <button class="tab-btn ${state.afTab === 'prices' ? 'active' : ''}" data-aftab="prices">Профиль и Цены</button>
+            <button class="tab-btn ${state.afTab === 'matrix' ? 'active' : ''}" data-aftab="matrix">Матрица 14×3</button>
             <button class="tab-btn ${state.afTab === 'style' ? 'active' : ''}" data-aftab="style">Стиль и Цвета</button>
             <button class="tab-btn ${state.afTab === 'sounds' ? 'active' : ''}" data-aftab="sounds">Звуки (${themesList.length} тем)</button>
           </div>
@@ -556,6 +603,41 @@
     if (fsEl) fsEl.onchange = () => { cfg.fontScaleOffset = +fsEl.value; ipc.call('autofilter.saveConfig', { fontScaleOffset: cfg.fontScaleOffset }); renderAutoFilter(host); };
     const unkEl = document.getElementById('af-keep-unk');
     if (unkEl) unkEl.onchange = () => { cfg.keepUnknownNewPatchItems = unkEl.checked; ipc.call('autofilter.saveConfig', { keepUnknownNewPatchItems: unkEl.checked }); };
+
+    // Matrix 14×3 bindings
+    const caEl = document.getElementById('af-catchall');
+    if (caEl) caEl.onchange = () => { cfg.enableCatchAll = caEl.checked; ipc.call('autofilter.saveConfig', { enableCatchAll: caEl.checked }); };
+    const covBtn = document.getElementById('btn-check-cov');
+    if (covBtn) covBtn.onclick = async () => {
+      const r = await ipc.call('autofilter.checkCoverage');
+      const box = document.getElementById('cov-result');
+      box.innerHTML = `Известных баз PoE 2: <b>${r.totalKnownBases}</b> · с ценами в базе: <b>${r.pricedCount}</b> · пример без прямой цены: <span class="mono">${(r.uncoveredSample || []).slice(0, 8).join(', ')}</span>`;
+    };
+    const saveMxBtn = document.getElementById('btn-save-matrix');
+    if (saveMxBtn) saveMxBtn.onclick = async () => {
+      const next = JSON.parse(JSON.stringify(cfg.categoryMatrix || {}));
+      host.querySelectorAll('tr[data-mc]').forEach(tr => {
+        const cid = tr.dataset.mc, tk = tr.dataset.mt;
+        if (!next[cid]) next[cid] = {};
+        next[cid][tk] = {
+          show: tr.querySelector('.mx-show').checked,
+          minValue: +tr.querySelector('.mx-min').value || 0,
+          styleTier: tr.querySelector('.mx-style').value,
+          soundFile: tr.querySelector('.mx-snd').value
+        };
+      });
+      cfg.categoryMatrix = next;
+      await ipc.call('autofilter.saveCategoryMatrix', next);
+      toast('Матрица 14×3 сохранена! Нажмите «Собрать и установить в PoE 2».');
+    };
+    host.querySelectorAll('.mx-play').forEach(btn => {
+      btn.onclick = () => {
+        const tr = btn.closest('tr');
+        const file = tr.querySelector('.mx-snd').value;
+        if (!file) { toast('Сначала выберите кастомный звук в списке'); return; }
+        playSoundFile(file, tr.dataset.mc + ' / ' + tr.dataset.mt, cfg.soundVolume ?? 220);
+      };
+    });
 
     // Save the 2 white-base thresholds immediately on change
     const wbUniqEl = document.getElementById('wb-min-uniq');
@@ -905,7 +987,17 @@
             <input class="input mono" id="al-minc" type="number" min="0" step="1" value="${c.minChaosFilter ?? 1}"/>
           </div>
         </div>
-        <div class="screen-sub" style="margin-top:8px">При нажатии <b>реролла</b> в Алтаре картинка меняется → сканер сам перечитывает награды и обновляет список сверху вниз от самых дорогих. Оверлей можно перетаскивать ЛКМ!</div>
+          <label class="row" style="margin-top:8px;gap:8px;cursor:pointer">
+            <input type="checkbox" id="al-always" ${c.alwaysShowOverlay !== false ? 'checked' : ''}/>
+            <span>Всегда показывать оверлей при скане (даже если ценных наград нет — видно, что сканер отработал)</span>
+          </label>
+          <div class="grid-4" style="margin-top:8px">
+            <div class="field"><label>Зона X (%)</label><input class="input mono" id="al-rx" type="number" min="0" max="80" value="${c.regionX ?? 6}"/></div>
+            <div class="field"><label>Зона Y (%)</label><input class="input mono" id="al-ry" type="number" min="0" max="80" value="${c.regionY ?? 14}"/></div>
+            <div class="field"><label>Ширина W (%)</label><input class="input mono" id="al-rw" type="number" min="10" max="95" value="${c.regionW ?? 42}"/></div>
+            <div class="field"><label>Высота H (%)</label><input class="input mono" id="al-rh" type="number" min="10" max="95" value="${c.regionH ?? 68}"/></div>
+          </div>
+          <div class="screen-sub" style="margin-top:8px">По умолчанию сканируется только лево-центр (окно Алтаря), чтобы не захватывать надетые вещи справа. Оверлей можно перетаскивать ЛКМ!</div>
       </div>
 
       <div class="grid-2" style="margin-bottom:14px">
@@ -936,9 +1028,19 @@
     const saveCfg = () => ipc.call('altar.saveConfig', {
       autoScanEnabled: document.getElementById('al-auto').checked,
       scanIntervalSec: Math.max(1, Math.min(15, +document.getElementById('al-interval').value || 2)),
-      minChaosFilter: Math.max(0, +document.getElementById('al-minc').value || 0)
+      minChaosFilter: Math.max(0, +document.getElementById('al-minc').value || 0),
+      alwaysShowOverlay: document.getElementById('al-always').checked,
+      regionX: Math.max(0, Math.min(80, +document.getElementById('al-rx').value || 6)),
+      regionY: Math.max(0, Math.min(80, +document.getElementById('al-ry').value || 14)),
+      regionW: Math.max(10, Math.min(95, +document.getElementById('al-rw').value || 42)),
+      regionH: Math.max(10, Math.min(95, +document.getElementById('al-rh').value || 68))
     });
     document.getElementById('al-auto').onchange = () => { saveCfg(); toast('Авто-скан Алтаря обновлён'); };
+    document.getElementById('al-always').onchange = saveCfg;
+    document.getElementById('al-rx').onchange = saveCfg;
+    document.getElementById('al-ry').onchange = saveCfg;
+    document.getElementById('al-rw').onchange = saveCfg;
+    document.getElementById('al-rh').onchange = saveCfg;
     document.getElementById('al-interval').onchange = saveCfg;
     document.getElementById('al-minc').onchange = saveCfg;
     document.getElementById('al-scan-now').onclick = async () => {
@@ -976,6 +1078,7 @@
     const adv = state.uiMode === 'advanced';
     const appCfg = state.init.config.appearance || {};
     const mainThemes = (state.init.themes || []).filter((t) => (t.targets || []).includes('main'));
+    const popupThemes = (state.init.themes || []).filter((t) => (t.targets || []).includes('popup'));
     const hudThemes = (state.init.themes || []).filter((t) => (t.targets || []).includes('hud'));
 
     host.innerHTML = `
@@ -992,15 +1095,22 @@
       <div class="grid-2" style="margin-bottom:14px">
         <div class="card card-gold">
           <div class="card-title">Общие настройки и Темы</div>
-          <div class="grid-2">
+          <div class="grid-3">
             <div class="field">
-              <label>Тема главного окна</label>
+              <label>Тема главного окна (${mainThemes.length})</label>
               <select class="select" id="set-main-theme">${mainThemes.map((t) => `<option value="${t.id}" ${t.id === appCfg.mainTheme ? 'selected' : ''}>${t.name}</option>`).join('')}</select>
             </div>
             <div class="field">
-              <label>Тема HUD-плашки</label>
+              <label>Тема поп-апа чекера (${popupThemes.length})</label>
+              <select class="select" id="set-popup-theme">${popupThemes.map((t) => `<option value="${t.id}" ${t.id === appCfg.popupSkin ? 'selected' : ''}>${t.name}</option>`).join('')}</select>
+            </div>
+            <div class="field">
+              <label>Тема HUD-плашки (${hudThemes.length})</label>
               <select class="select" id="set-hud-theme">${hudThemes.map((t) => `<option value="${t.id}" ${t.id === appCfg.hudTheme ? 'selected' : ''}>${t.name}</option>`).join('')}</select>
             </div>
+          </div>
+          <div class="row" style="margin-top:8px">
+            <button class="btn" id="btn-apply-all-themes" style="padding:4px 10px;font-size:11.5px">Применить тему окна ко всем 3</button>
           </div>
           <div class="grid-2" style="margin-top:8px">
             <div class="field">
@@ -1043,10 +1153,23 @@
       await ipc.call('app.setAppearance', { mainTheme: appCfg.mainTheme });
       toast('Тема окна изменена');
     };
+    document.getElementById('set-popup-theme').onchange = async (e) => {
+      appCfg.popupSkin = e.target.value;
+      await ipc.call('app.setAppearance', { popupSkin: appCfg.popupSkin });
+      toast('Тема поп-апа прайс-чекера изменена');
+    };
     document.getElementById('set-hud-theme').onchange = async (e) => {
       appCfg.hudTheme = e.target.value;
       await ipc.call('app.setAppearance', { hudTheme: appCfg.hudTheme });
       toast('Тема HUD-плашки изменена');
+    };
+    document.getElementById('btn-apply-all-themes').onclick = async () => {
+      const t = document.getElementById('set-main-theme').value;
+      appCfg.mainTheme = t; appCfg.popupSkin = t; appCfg.hudTheme = t;
+      document.getElementById('theme-css').href = `./themes/${t}/main.css`;
+      await ipc.call('app.setAppearance', { mainTheme: t, popupSkin: t, hudTheme: t });
+      toast(`Тема «${t}» применена ко всем 3 элементам!`);
+      renderSettings(host);
     };
     document.getElementById('btn-save-gen').onclick = async () => {
       const patch = { league: document.getElementById('set-league').value, ownAccountName: document.getElementById('set-acc').value };
