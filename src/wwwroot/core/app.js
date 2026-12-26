@@ -1027,13 +1027,21 @@
         </div>
 
         <div class="card">
-          <div class="card-title">Патчи клиента (в разработке)</div>
-          <div class="screen-sub" style="line-height:1.6">
-            <div>• Частичное снятие тумана войны (видно, где был и где нет)</div>
-            <div>• Постоянное отображение HP-баров над монстрами</div>
-            <div>• Отключение тумана Делириума для высокого FPS</div>
-            <div style="margin-top:8px;color:var(--accent)">Подробная спецификация: <code>docs/08_MODULE_GAME_TWEAKS.md</code></div>
+          <div class="card-title">Патчи клиента GGPK (через GgpXeditUI)</div>
+          <div class="screen-sub" style="margin-bottom:8px">Прямые правки <code>Bundles2 / Content.ggpk</code> выполняются отдельным движком <b>GgpXeditUI.exe</b> (с <code>oo2core.dll</code> и правилами <code>rules/*.txt</code> из Ассистента ПОЕ кинтаро).</div>
+          <div class="grid-2" style="gap:6px;margin-bottom:10px">
+            <label class="row" style="gap:7px;cursor:pointer"><input type="checkbox" id="gt-fog" ${c.ggpxFog ? 'checked' : ''}/><span>Открыть туман войны (частично)</span></label>
+            <label class="row" style="gap:7px;cursor:pointer"><input type="checkbox" id="gt-mhp" ${c.ggpxMonsterHp ? 'checked' : ''}/><span>Всегда показывать HP монстров</span></label>
+            <label class="row" style="gap:7px;cursor:pointer"><input type="checkbox" id="gt-del" ${c.ggpxDelirium ? 'checked' : ''}/><span>Убрать туман Делириума</span></label>
+            <label class="row" style="gap:7px;cursor:pointer"><input type="checkbox" id="gt-dark" ${c.ggpxNullDarkness ? 'checked' : ''}/><span>nulldarkness (убрать темноту)</span></label>
+            <label class="row" style="gap:7px;cursor:pointer"><input type="checkbox" id="gt-part" ${c.ggpxNullParticles ? 'checked' : ''}/><span>nullaoparticles (частицы)</span></label>
+            <label class="row" style="gap:7px;cursor:pointer"><input type="checkbox" id="gt-env" ${c.ggpxNullEnv ? 'checked' : ''}/><span>nullenvironment (окружение)</span></label>
           </div>
+          <div class="row" style="gap:8px;align-items:center">
+            <button class="btn btn-primary" id="gt-launch-ggpx" ${d.ggpxFound ? '' : 'disabled'}>Запустить GgpXeditUI</button>
+            <span class="status-pill"><span class="dot ${d.ggpxFound ? 'ok' : 'warn'}"></span>${d.ggpxFound ? 'GgpXeditUI найден на ПК' : 'GgpXeditUI не найден'}</span>
+          </div>
+          <div class="screen-sub" style="margin-top:8px">Важно: сам ExileCompanion не переписывает многогигабайтный <code>Content.ggpk</code> вслепую — отмеченные пункты сохраняются как ваш чеклист, а сам патч безопасно применяется через <b>GgpXeditUI</b> (при закрытой PoE 2).</div>
         </div>
       </div>
     `;
@@ -1051,11 +1059,24 @@
       optBloom: document.getElementById('gt-bloom').checked,
       optDynRes: document.getElementById('gt-dynres').checked,
       optWater: document.getElementById('gt-water').checked,
-      optLights: document.getElementById('gt-lights').checked
+      optLights: document.getElementById('gt-lights').checked,
+      ggpxFog: document.getElementById('gt-fog').checked,
+      ggpxMonsterHp: document.getElementById('gt-mhp').checked,
+      ggpxDelirium: document.getElementById('gt-del').checked,
+      ggpxNullDarkness: document.getElementById('gt-dark').checked,
+      ggpxNullParticles: document.getElementById('gt-part').checked,
+      ggpxNullEnv: document.getElementById('gt-env').checked
     });
-    ['gt-vsync','gt-shadows','gt-gi','gt-bloom','gt-dynres','gt-water','gt-lights'].forEach(id => {
-      document.getElementById(id).onchange = () => ipc.call('gametweaks.saveConfig', readGtOpts());
+    ['gt-vsync','gt-shadows','gt-gi','gt-bloom','gt-dynres','gt-water','gt-lights','gt-fog','gt-mhp','gt-del','gt-dark','gt-part','gt-env'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.onchange = () => ipc.call('gametweaks.saveConfig', readGtOpts());
     });
+    const lgBtn = document.getElementById('gt-launch-ggpx');
+    if (lgBtn) lgBtn.onclick = async () => {
+      await ipc.call('gametweaks.saveConfig', readGtOpts());
+      const r = await ipc.call('gametweaks.launchGgpx');
+      toast(r.message);
+    };
     document.getElementById('gt-apply').onclick = async () => {
       await ipc.call('gametweaks.saveConfig', readGtOpts());
       const r = await ipc.call('gametweaks.applyIniPreset');

@@ -45,14 +45,28 @@ public sealed class GameTweaksModule : ICompanionModule
             var gameDir = cfg["poe2GameDir"]?.GetValue<string>() ?? "";
             bool hasBackup = Directory.Exists(_backupDir) && Directory.GetFiles(_backupDir, "*", SearchOption.AllDirectories).Length > 0;
             bool gameRunning = IsGameRunning();
+            var ggpxPath = FindGgpxEditor();
             return Task.FromResult<object?>(new
             {
                 config = cfg.DeepClone(),
                 gameDirFound = !string.IsNullOrEmpty(gameDir) && Directory.Exists(gameDir),
                 hasBackup,
                 gameRunning,
-                iniPath = GetProductionIniPath()
+                iniPath = GetProductionIniPath(),
+                ggpxFound = !string.IsNullOrEmpty(ggpxPath),
+                ggpxPath = ggpxPath ?? ""
             });
+        });
+
+        ipc.Register("gametweaks.launchGgpx", (_, _) =>
+        {
+            if (IsGameRunning())
+                return Task.FromResult<object?>(new { ok = false, message = "Закройте PoE 2 перед запуском GgpXeditUI!" });
+            var exe = FindGgpxEditor();
+            if (string.IsNullOrEmpty(exe))
+                return Task.FromResult<object?>(new { ok = false, message = "GgpXeditUI.exe не найден (проверьте путь к Ассистенту ПОЕ кинтаро)." });
+            Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = Path.GetDirectoryName(exe)!, UseShellExecute = true });
+            return Task.FromResult<object?>(new { ok = true, message = "Запущен GgpXeditUI.exe для применения GGPK-патчей." });
         });
 
         ipc.Register("gametweaks.saveConfig", (payload, _) =>
@@ -132,6 +146,17 @@ public sealed class GameTweaksModule : ICompanionModule
     private static bool IsGameRunning() =>
         Process.GetProcessesByName("PathOfExileSteam").Length > 0 ||
         Process.GetProcessesByName("PathOfExile").Length > 0;
+
+    private static string? FindGgpxEditor()
+    {
+        var userDocs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        var candidates = new[]
+        {
+            Path.Combine(userDocs, "Ассистент ПОЕ кинтаро", "dependencies", "ggpxeditor", "GgpXeditUI.exe"),
+            @"C:\Users\Dmitry\Documents\Ассистент ПОЕ кинтаро\dependencies\ggpxeditor\GgpXeditUI.exe"
+        };
+        return candidates.FirstOrDefault(File.Exists);
+    }
 
     private static string? DetectPoe2InstallDir()
     {
