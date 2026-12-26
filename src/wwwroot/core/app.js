@@ -106,6 +106,8 @@
     if (state.activeModule === 'threat') await renderThreat(host);
     else if (state.activeModule === 'autofilter') await renderAutoFilter(host);
     else if (state.activeModule === 'pricechecker') await renderPriceChecker(host);
+    else if (state.activeModule === 'gametweaks') await renderGameTweaks(host);
+    else if (state.activeModule === 'altarscanner') await renderAltarScanner(host);
     else await renderSettings(host);
   }
 
@@ -796,6 +798,143 @@
       renderPriceChecker(host);
     };
     document.getElementById('btn-clear-hist').onclick = async () => { await ipc.call('pricecheck.clearHistory'); renderPriceChecker(host); };
+  }
+
+  // ==================== MODULE: GAME TWEAKS ====================
+  async function renderGameTweaks(host) {
+    const d = await ipc.call('gametweaks.getConfig');
+    const c = d.config || {};
+    host.innerHTML = `
+      <div class="screen-head">
+        <div>
+          <div class="screen-title">Оптимизация PoE 2</div>
+          <div class="screen-sub">Безопасный FPS-пресет для poe2_production_Config.ini с бэкапом и откатом в 1 клик</div>
+        </div>
+        <div class="row">
+          <span class="status-pill"><span class="dot ${d.gameRunning ? 'warn' : 'ok'}"></span>${d.gameRunning ? 'PoE 2 запущена (закройте перед правкой)' : 'PoE 2 закрыта · Можно применять'}</span>
+        </div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:14px">
+        <div class="card card-gold">
+          <div class="card-title">Папка игры и настройки FPS</div>
+          <div class="field">
+            <label>Путь к установленной PoE 2</label>
+            <div class="row">
+              <input class="input mono" id="gt-dir" style="flex:1" value="${c.poe2GameDir || ''}" placeholder="Автопоиск Steam / Standalone"/>
+              <button class="btn" id="gt-detect">Найти</button>
+            </div>
+          </div>
+          <div class="field" style="margin-top:8px">
+            <label>Файл конфига</label>
+            <input class="input mono" readonly value="${d.iniPath || ''}" style="opacity:0.75"/>
+          </div>
+          <label class="row" style="margin-top:10px;gap:8px;cursor:pointer">
+            <input type="checkbox" id="gt-fps" ${c.fpsBoostIni !== false ? 'checked' : ''}/>
+            <span>Применять FPS-пресет (тени Low, GI Off, Bloom 0, VSync Off, Dynamic Res 60)</span>
+          </label>
+          <div class="row" style="margin-top:12px">
+            <button class="btn btn-primary" id="gt-apply">Применить FPS-пресет</button>
+            <button class="btn" id="gt-restore" ${d.hasBackup ? '' : 'disabled'}>Восстановить оригинал</button>
+          </div>
+          ${c.lastAppliedAt ? `<div class="screen-sub" style="margin-top:8px">Последнее применение: ${c.lastAppliedAt}</div>` : ''}
+        </div>
+
+        <div class="card">
+          <div class="card-title">Патчи клиента (в разработке)</div>
+          <div class="screen-sub" style="line-height:1.6">
+            <div>• Частичное снятие тумана войны (видно, где был и где нет)</div>
+            <div>• Постоянное отображение HP-баров над монстрами</div>
+            <div>• Отключение тумана Делириума для высокого FPS</div>
+            <div style="margin-top:8px;color:var(--accent)">Подробная спецификация: <code>docs/08_MODULE_GAME_TWEAKS.md</code></div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('gt-detect').onclick = async () => {
+      const r = await ipc.call('gametweaks.detectDir');
+      if (r.found) { document.getElementById('gt-dir').value = r.path; toast('Папка PoE 2 найдена!'); }
+      else toast('Папка игры не найдена автоматически — укажите вручную');
+    };
+    document.getElementById('gt-fps').onchange = (e) => ipc.call('gametweaks.saveConfig', { fpsBoostIni: e.target.checked });
+    document.getElementById('gt-apply').onclick = async () => {
+      await ipc.call('gametweaks.saveConfig', { poe2GameDir: document.getElementById('gt-dir').value, fpsBoostIni: document.getElementById('gt-fps').checked });
+      const r = await ipc.call('gametweaks.applyIniPreset');
+      toast(r.message);
+      renderGameTweaks(host);
+    };
+    document.getElementById('gt-restore').onclick = async () => {
+      const r = await ipc.call('gametweaks.restoreBackup');
+      toast(r.message);
+    };
+  }
+
+  // ==================== MODULE: ALTAR SCANNER ====================
+  async function renderAltarScanner(host) {
+    const d = await ipc.call('altar.getConfig');
+    const hist = d.history || [];
+    host.innerHTML = `
+      <div class="screen-head">
+        <div>
+          <div class="screen-title">Сканер Алтаря (Ритуал)</div>
+          <div class="screen-sub">Мгновенная оценка наград по локальному кэшу (${d.cacheCount || 0} позиций · 0 запросов к Trade2 API)</div>
+        </div>
+        <div class="row">
+          <button class="btn btn-primary" id="al-check-clip">Проверить буфер (Alt+A)</button>
+          <button class="btn" id="al-clear">Очистить историю</button>
+        </div>
+      </div>
+
+      <div class="card card-gold" style="margin-bottom:14px">
+        <div class="card-title">Мгновенный поиск по кэшу (омены, валюта, уники, фрагменты)</div>
+        <div class="row">
+          <input class="input" id="al-search" style="flex:1" placeholder="Введите название предмета (например: Omen, Divine, Rathpith)..."/>
+          <button class="btn" id="al-btn-search">Найти</button>
+        </div>
+        <div id="al-search-results" style="margin-top:10px"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">История проверенных наград Алтаря (${hist.length})</div>
+        ${hist.length === 0
+          ? `<div class="screen-sub">Наведите на награду в окне Алтаря и нажмите Ctrl+C → Alt+A (или кнопку «Проверить буфер»).</div>`
+          : `<table class="table"><thead><tr><th>Время</th><th>Предмет</th><th>Цена</th><th>Вердикт</th></tr></thead><tbody>
+              ${hist.map(h => `<tr>
+                <td class="mono" style="color:var(--muted)">${h.checkedAt}</td>
+                <td><b>${h.name}</b> ${h.baseType ? `<span class="screen-sub">(${h.baseType})</span>` : ''}</td>
+                <td class="mono" style="color:var(--accent)"><b>${h.priceText} ${h.currencyKey}</b></td>
+                <td><span class="status-pill">${h.tag}</span></td>
+              </tr>`).join('')}
+            </tbody></table>`}
+      </div>
+    `;
+
+    const runSearch = async () => {
+      const q = document.getElementById('al-search').value.trim();
+      const box = document.getElementById('al-search-results');
+      if (!q) { box.innerHTML = ''; return; }
+      const r = await ipc.call('altar.searchLocal', { query: q });
+      const items = r.items || [];
+      box.innerHTML = items.length === 0
+        ? `<div class="screen-sub">Ничего не найдено в локальном кэше.</div>`
+        : `<table class="table"><thead><tr><th>Название</th><th>Категория</th><th>Цена</th><th>Тег</th></tr></thead><tbody>
+            ${items.map(it => `<tr>
+              <td><b>${it.name}</b> <span class="screen-sub">${it.baseType}</span></td>
+              <td class="screen-sub">${it.category}</td>
+              <td class="mono" style="color:var(--accent)">${it.priceDiv >= 0.95 ? `${it.priceDiv} div` : `${it.priceChaos} c`}</td>
+              <td><span class="status-pill">${it.tag}</span></td>
+            </tr>`).join('')}
+          </tbody></table>`;
+    };
+    document.getElementById('al-btn-search').onclick = runSearch;
+    document.getElementById('al-search').onkeydown = (e) => { if (e.key === 'Enter') runSearch(); };
+    document.getElementById('al-check-clip').onclick = async () => {
+      const r = await ipc.call('altar.checkClipboard');
+      if (r.ok) { toast(`Алтарь: ${r.entry.name} — ${r.entry.priceText} ${r.entry.currencyKey} (${r.entry.tag})`); renderAltarScanner(host); }
+      else toast(r.message || 'Нет текста в буфере');
+    };
+    document.getElementById('al-clear').onclick = async () => { await ipc.call('altar.clearHistory'); renderAltarScanner(host); };
   }
 
   // ==================== MODULE 4: SETTINGS ====================
