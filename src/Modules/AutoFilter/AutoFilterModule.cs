@@ -260,53 +260,92 @@ public sealed class AutoFilterModule : ICompanionModule
             "BaseType == \"Mirror of Kalandra\" \"Hinekora's Lock\" \"Divine Orb\" \"Perfect Jeweller's Orb\" \"Fracturing Orb\""
         }, "S+", true);
 
-        // 3. Dynamic Stackables from poe.ninja
+        // 3. Dynamic Stackables from poe.ninja — DIRECTLY driven by user's Matrix 14x3!
         var th = profile["priceThresholds"]!.AsObject();
-        double sPlusDiv = th["tierSPlusDiv"]?.GetValue<double>() ?? 5.0;
         double sDiv = th["tierSDiv"]?.GetValue<double>() ?? 1.0;
         double aChaos = th["tierAChaos"]?.GetValue<double>() ?? 10.0;
-        double bChaos = th["tierBChaos"]?.GetValue<double>() ?? 2.0;
-        double cChaos = th["tierCChaos"]?.GetValue<double>() ?? 1.0;
+        var mat = cfg["categoryMatrix"]?.AsObject();
 
-        var stackables = eco.Items.Where(i => !i.IsUnique && IsValidBase(i.BaseType)).ToList();
-        var tierGroups = new Dictionary<string, List<string>> { ["S+"] = new(), ["S"] = new(), ["A"] = new(), ["B"] = new(), ["C"] = new(), ["HIDE"] = new() };
-        foreach (var it in stackables)
+        string MapStackCategory(string ninjaCat) => ninjaCat switch
         {
-            if (it.PriceDivine >= sPlusDiv) tierGroups["S+"].Add(it.BaseType);
-            else if (it.PriceDivine >= sDiv) tierGroups["S"].Add(it.BaseType);
-            else if (it.PriceChaos >= aChaos) tierGroups["A"].Add(it.BaseType);
-            else if (it.PriceChaos >= bChaos) tierGroups["B"].Add(it.BaseType);
-            else if (it.PriceChaos >= cChaos) tierGroups["C"].Add(it.BaseType);
-            else tierGroups["HIDE"].Add(it.BaseType);
-        }
+            "Currency" => "currency",
+            "Essences" => "essences",
+            "Runes" or "SoulCores" or "Idols" => "runes",
+            "UncutGems" or "LineageSupportGems" => "gems",
+            _ => "league"
+        };
 
-        // Split items across ALL available sounds in BOTH random and single_theme modes so every phrase in the chosen theme plays!
-        foreach (var tk in new[] { "S+", "S", "A", "B", "C" })
+        void WriteMatrixItemRule(string comment, string baseType, string styleTier, string displayMode, string customSound, bool show)
         {
-            var list = tierGroups[tk].Distinct().ToList();
-            if (list.Count == 0) continue;
-            if (soundMode == "random" || soundMode == "single_theme")
+            ruleCount++;
+            sb.AppendLine($"# {comment}");
+            sb.AppendLine(show ? "Show" : "Hide");
+            sb.AppendLine($"    BaseType == \"{baseType}\"");
+            var t = style["tiers"]?[styleTier]?.AsObject() ?? style["tiers"]?["A"]?.AsObject()!;
+            int baseFs = t["fontSize"]?.GetValue<int>() ?? 36;
+            int dmDelta = displayMode == "big" ? 5 : (displayMode == "compact" ? -5 : 0);
+            int fs = show ? Math.Clamp(baseFs + fontOffset + dmDelta, 18, 45) : 18;
+            sb.AppendLine($"    SetFontSize {fs}");
+            sb.AppendLine($"    SetTextColor {FormatRgba(t["text"])}");
+            sb.AppendLine($"    SetBorderColor {FormatRgba(t["border"])}");
+            sb.AppendLine($"    SetBackgroundColor {FormatRgba(t["bg"])}");
+            if (!show)
             {
-                foreach (var bt in list)
-                    WriteShowBlock($"Dynamic {tk}: {bt}", new[] { $"BaseType == \"{bt}\"" }, tk, true);
+                sb.AppendLine("    DisableDropSound");
+                sb.AppendLine();
+                return;
             }
-            else
+            string? dmBeam = displayMode switch
             {
-                var joined = string.Join(" ", list.Select(x => $"\"{x}\""));
-                WriteShowBlock($"Dynamic Stackables Tier {tk}", new[] { $"BaseType == {joined}" }, tk, true);
-            }
-        }
+                "beam_gold" => "Yellow",
+                "beam_red" => "Red",
+                "beam_cyan" => "Cyan",
+                "beam_green" => "Green",
+                "beam_pink" => "Pink",
+                _ => t["beam"]?.GetValue<string>()
+            };
+            if (!string.IsNullOrEmpty(dmBeam))
+                sb.AppendLine($"    PlayEffect {dmBeam}");
+            if (t["icon"] is JsonObject ic)
+                sb.AppendLine($"    MinimapIcon {ic["size"]} {ic["color"]} {ic["shape"]}");
 
-        // Explicitly hide cheap known stackables below tierCChaos so Patch-Safety doesn't re-show them!
-        var hiddenStack = tierGroups["HIDE"].Distinct().ToList();
-        if (hiddenStack.Count > 0)
-        {
-            sb.AppendLine("# Hide cheap stackables below threshold");
-            sb.AppendLine("Hide");
-            sb.AppendLine($"    BaseType == {string.Join(" ", hiddenStack.Select(x => $"\"{x}\""))}");
-            sb.AppendLine("    SetFontSize 18");
-            sb.AppendLine("    DisableDropSound");
+            var snd = !string.IsNullOrWhiteSpace(customSound) ? customSound : PickSound(styleTier);
+            if (!string.IsNullOrEmpty(snd))
+            {
+                usedSounds.Add(snd);
+                var flatName = "ec_" + Path.GetFileName(snd);
+                sb.AppendLine($"    CustomAlertSound \"{flatName}\" {volume}");
+            }
             sb.AppendLine();
+        }
+
+        var seenStack = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var it in eco.Items.Where(i => !i.IsUnique && IsValidBase(i.BaseType)))
+        {
+            if (!seenStack.Add(it.BaseType)) continue;
+            var matCatId = MapStackCategory(it.Category);
+            var catNode = mat?[matCatId]?.AsObject();
+
+            var expNode = catNode?["expensive"]?.AsObject();
+            var medNode = catNode?["medium"]?.AsObject();
+            var lowNode = catNode?["cheap"]?.AsObject();
+
+            double expMin = expNode?["minValue"]?.GetValue<double>() ?? 25.0;
+            double medMin = medNode?["minValue"]?.GetValue<double>() ?? 5.0;
+            double lowMin = lowNode?["minValue"]?.GetValue<double>() ?? 0.0;
+
+            JsonObject? chosenNode;
+            string tierName;
+            if (it.PriceChaos >= expMin) { chosenNode = expNode; tierName = "expensive"; }
+            else if (it.PriceChaos >= medMin) { chosenNode = medNode; tierName = "medium"; }
+            else if (it.PriceChaos >= lowMin) { chosenNode = lowNode; tierName = "cheap"; }
+            else { chosenNode = null; tierName = "below"; }
+
+            bool show = chosenNode?["show"]?.GetValue<bool>() ?? (matCatId == "currency");
+            string stTier = chosenNode?["styleTier"]?.GetValue<string>() ?? (tierName == "expensive" ? "S" : tierName == "medium" ? "A" : "C");
+            string dm = chosenNode?["displayMode"]?.GetValue<string>() ?? "normal";
+            string customSnd = chosenNode?["soundFile"]?.GetValue<string>() ?? "";
+            WriteMatrixItemRule($"Matrix [{matCatId}/{tierName}]: {it.BaseType} ({it.PriceChaos:0.##} c)", it.BaseType, stTier, dm, customSnd, show);
         }
 
         // 4. Dynamic Uniques with MAX(Price) protection for multi-unique base types (strictly validated against live GGG BaseTypes!)
