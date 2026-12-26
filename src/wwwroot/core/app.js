@@ -681,16 +681,42 @@
     const saveMxBtn = document.getElementById('btn-save-matrix');
     if (saveMxBtn) saveMxBtn.onclick = () => collectAndSaveMatrix(true);
 
-    const mxPoolSounds = themesList.flatMap(t => t.sounds || []).map(s => s.file);
-    const mxDisplayKeys = ['normal', 'compact', 'big', 'beam_gold', 'beam_red', 'beam_cyan', 'beam_green', 'beam_pink'];
-    const mxStyleKeys = ['S+', 'S', 'A', 'B', 'C'];
-    const randomizeRow = (tr, usedLook, usedSnd) => {
-      let pickedLook = '';
+    // Tier-aware pools: ALWAYS preserve strict visual hierarchy (cheap < medium < expensive)!
+    const tierStylePool = {
+      cheap: ['C', 'B'],
+      medium: ['B', 'A'],
+      expensive: ['S', 'S+']
+    };
+    const tierDisplayPool = {
+      cheap: ['compact', 'normal'],
+      medium: ['normal', 'big', 'beam_cyan', 'beam_green'],
+      expensive: ['big', 'beam_gold', 'beam_red', 'beam_pink']
+    };
+    const allSoundsMeta = themesList.flatMap(t => t.sounds || []);
+    const pickSoundForTier = (tierKey, usedSnd) => {
+      if (!allSoundsMeta.length) return '';
+      const hints = tierKey === 'expensive' ? ['S', 'S+'] : tierKey === 'medium' ? ['A', 'B'] : ['C', 'B'];
+      let pool = allSoundsMeta.filter(s => hints.includes((s.tier_hint || '').toUpperCase())).map(s => s.file);
+      if (!pool.length) pool = allSoundsMeta.map(s => s.file);
       for (let i = 0; i < 30; i++) {
-        const st = mxStyleKeys[Math.floor(Math.random() * mxStyleKeys.length)];
-        const dm = mxDisplayKeys[Math.floor(Math.random() * mxDisplayKeys.length)];
+        const sf = pool[Math.floor(Math.random() * pool.length)];
+        if (!usedSnd || !usedSnd.has(sf) || i === 29) {
+          if (usedSnd) usedSnd.add(sf);
+          return sf;
+        }
+      }
+      return pool[0];
+    };
+    const randomizeRow = (tr, usedLook, usedSnd) => {
+      const tk = tr.dataset.mt || 'medium';
+      const stPool = tierStylePool[tk] || tierStylePool.medium;
+      const dmPool = tierDisplayPool[tk] || tierDisplayPool.medium;
+      let pickedLook = '';
+      for (let i = 0; i < 25; i++) {
+        const st = stPool[Math.floor(Math.random() * stPool.length)];
+        const dm = dmPool[Math.floor(Math.random() * dmPool.length)];
         const lk = `${st}|${dm}`;
-        if (!usedLook || !usedLook.has(lk) || i === 29) {
+        if (!usedLook || !usedLook.has(lk) || i === 24) {
           tr.querySelector('.mx-style').value = st;
           const disp = tr.querySelector('.mx-display');
           if (disp) disp.value = dm;
@@ -699,16 +725,8 @@
         }
       }
       if (usedLook && pickedLook) usedLook.add(pickedLook);
-      if (mxPoolSounds.length > 0) {
-        for (let i = 0; i < 30; i++) {
-          const sf = mxPoolSounds[Math.floor(Math.random() * mxPoolSounds.length)];
-          if (!usedSnd || !usedSnd.has(sf) || i === 29) {
-            tr.querySelector('.mx-snd').value = sf;
-            if (usedSnd) usedSnd.add(sf);
-            break;
-          }
-        }
-      }
+      const sf = pickSoundForTier(tk, usedSnd);
+      if (sf) tr.querySelector('.mx-snd').value = sf;
     };
     host.querySelectorAll('.mx-rand-row').forEach(btn => {
       btn.onclick = async () => {
