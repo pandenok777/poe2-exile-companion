@@ -432,7 +432,7 @@
             <span><b>Catch-All страховка:</b> ярко-розовой рамкой подсвечивать неизвестные редкие/уникальные предметы</span>
           </label>
           <div id="cov-result" class="screen-sub" style="margin-bottom:8px"></div>
-          <div style="max-height:420px;overflow-y:auto;padding-right:4px">
+          <div style="max-height:calc(100vh - 285px);min-height:420px;overflow-y:auto;padding-right:4px">
             <table class="tbl" style="font-size:11.5px">
               <thead><tr><th>Категория</th><th>Тир</th><th>Показ</th><th>От</th><th>Стиль</th><th>Вид и превью</th><th>Звук (кастом)</th></tr></thead>
               <tbody>
@@ -588,7 +588,7 @@
         </button>
       </div>
 
-      <div class="af-split">
+      <div class="af-split" style="${state.afTab === 'matrix' ? 'grid-template-columns: minmax(0, 1.75fr) minmax(290px, 0.75fr);' : ''}">
         <div>
           <div class="tabs">
             <button class="tab-btn ${state.afTab === 'prices' ? 'active' : ''}" data-aftab="prices">Профиль и Цены</button>
