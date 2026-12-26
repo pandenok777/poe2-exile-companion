@@ -46,10 +46,10 @@ public sealed class Offsets
     public int Targetable_IsTargetable { get; set; } = 105;
     public int Targetable_HiddenFromPlayer { get; set; } = 115;
 
-    // Optional Altar / Ritual UI offsets (0 = not yet calibrated for current patch -> auto-fallback to OCR)
-    public int Ritual_UiStateOffset { get; set; } = 0;
-    public int Ritual_WindowIsVisible { get; set; } = 0;
-    public int Ritual_ItemsVectorOffset { get; set; } = 0;
+    // Verified live Ritual UI offsets (PoE 2 Build 333965: IGS+0x5C0 -> vec(0xE0)[i]+0x28+0xB8 -> 'X XXX дани')
+    public int Ritual_UiStateOffset { get; set; } = 0x5C0;
+    public int Ritual_WindowIsVisible { get; set; } = 0x28;
+    public int Ritual_ItemsVectorOffset { get; set; } = 0xE0;
 
     public static Offsets Load(string path)
     {

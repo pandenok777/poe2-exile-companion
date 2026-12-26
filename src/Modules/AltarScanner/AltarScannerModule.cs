@@ -360,8 +360,52 @@ public sealed class AltarScannerModule : ICompanionModule
         if (offsets.Ritual_UiStateOffset == 0 || offsets.Ritual_ItemsVectorOffset == 0)
             return (false, false, new(), "оффсеты Ритуала не заданы в offsets.json");
 
-        // When offsets are populated after calibration, read Ritual UI visibility & item list here.
-        return (false, false, new(), "требуется калибровка оффсетов");
+        try
+        {
+            using var mem = new GameMemory(offsets);
+            mem.Attach();
+            if (!mem.Attached || mem.GameStateAddress == 0)
+                return (false, false, new(), "PoE 2 не подключена");
+
+            long inGameState = mem.ReadPtrRaw(mem.GameStateAddress + offsets.GameState_States + offsets.InGameStateIndex * offsets.GameState_StateStride);
+            if (inGameState <= 0x10000) return (false, false, new(), "не в игре");
+
+            long uiRoot = mem.ReadPtrRaw(inGameState + offsets.Ritual_UiStateOffset);
+            if (uiRoot <= 0x10000) return (false, false, new(), "UI-корень не найден");
+
+            long vecBeg = mem.ReadPtrRaw(uiRoot + offsets.Ritual_ItemsVectorOffset);
+            long vecEnd = mem.ReadPtrRaw(uiRoot + offsets.Ritual_ItemsVectorOffset + 8);
+            long count = (vecEnd - vecBeg) / 8;
+            if (vecBeg <= 0x10000 || count <= 0 || count > 200)
+                return (true, false, new(), "Окно Дары закрыто");
+
+            string? tributeText = null;
+            for (int i = 0; i < Math.Min(count, 40); i++)
+            {
+                long child = mem.ReadPtrRaw(vecBeg + i * 8);
+                if (child <= 0x10000) continue;
+                long inner = mem.ReadPtrRaw(child + offsets.Ritual_WindowIsVisible);
+                if (inner <= 0x10000) continue;
+                long strPtr = mem.ReadPtrRaw(inner + 0xB8);
+                if (strPtr <= 0x10000) continue;
+                var txt = mem.ReadUtf16Raw(strPtr, 40);
+                if (!string.IsNullOrWhiteSpace(txt) &&
+                    (txt.Contains("дани", StringComparison.OrdinalIgnoreCase) || txt.Contains("tribute", StringComparison.OrdinalIgnoreCase)))
+                {
+                    tributeText = txt;
+                    break;
+                }
+            }
+
+            if (tributeText is not null)
+                return (true, true, new(), $"Память: Дары открыты · {tributeText}");
+
+            return (true, false, new(), "Окно Дары закрыто");
+        }
+        catch (Exception ex)
+        {
+            return (false, false, new(), ex.Message);
+        }
     }
 
     private List<AltarOverlayItem> MatchItemsFromText(string ocrText, double minChaos)
