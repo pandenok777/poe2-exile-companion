@@ -207,6 +207,61 @@ public sealed class GameMemory : IDisposable
             }
         }
 
+        // Deep 3-level pointer walk on key InGameState candidates to find exact Ritual UI / Metadata/Items chains
+        sb.AppendLine("\n--- Deep Walk (depth 3) for Metadata/Items/ & Ritual UI strings ---");
+        var deepNeedles = new[] { "Metadata/Items/", "Дары", "Поднести", "дани", "Ritual", "Favours", "Tribute" };
+        var visited = new HashSet<long>();
+        int deepHits = 0;
+
+        void Walk(long addr, string path, int depth)
+        {
+            if (depth > 3 || deepHits >= 45 || !IsHeapPtr(addr) || !visited.Add(addr)) return;
+            var b = new byte[depth == 0 ? 0x180 : 0x100];
+            if (!ReadProcessMemory(_handle, addr, b, b.Length, out int r) || r < 0x40) return;
+
+            for (int off = 0; off < r - 8; off += 8)
+            {
+                long p = BitConverter.ToInt64(b, off);
+                if (!IsHeapPtr(p)) continue;
+
+                // Check UTF-16 string directly at p
+                var st = ReadUtf16Raw(p, 56);
+                if (st.Length >= 4 && st.All(c => c >= 32 && c != 0xFFFD) && deepNeedles.Any(n => st.Contains(n, StringComparison.OrdinalIgnoreCase)))
+                {
+                    sb.AppendLine($"  HIT {path}+0x{off:X} -> '{st}'");
+                    deepHits++;
+                    if (deepHits >= 45) return;
+                }
+                else if (depth < 2 && off >= 0x10 && off <= 0x150)
+                {
+                    // Also check StdVector (begin..end) elements
+                    if (off + 8 <= r - 8)
+                    {
+                        long end = BitConverter.ToInt64(b, off + 8);
+                        long diff = end - p;
+                        if (IsHeapPtr(end) && diff >= 8 && diff <= 40 * 8 && diff % 8 == 0)
+                        {
+                            int cnt = (int)(diff / 8);
+                            for (int i = 0; i < Math.Min(cnt, 16); i++)
+                            {
+                                long elem = ReadPtrRaw(p + i * 8);
+                                if (IsHeapPtr(elem)) Walk(elem, $"{path}+vec(0x{off:X})[{i}]", depth + 1);
+                            }
+                            continue;
+                        }
+                    }
+                    Walk(p, $"{path}+0x{off:X}", depth + 1);
+                }
+            }
+        }
+
+        foreach (int rootOff in new[] { 0x308, 0x320, 0x5C0, 0x300, 0x310, 0x338, 0x388, 0x458, 0x468 })
+        {
+            long rp = ReadPtrRaw(inGameState + rootOff);
+            if (IsHeapPtr(rp)) Walk(rp, $"IGS+0x{rootOff:X}", 0);
+        }
+        sb.AppendLine($"Total deep hits: {deepHits}, visited nodes: {visited.Count}");
+
         return sb.ToString();
     }
 
