@@ -125,70 +125,71 @@ public sealed class GameMemory : IDisposable
         Attach();
         var sb = new StringBuilder();
         sb.AppendLine($"=== ExileCompanion Ritual Offset Dump ({DateTime.Now:yyyy-MM-dd HH:mm:ss}) ===");
-        sb.AppendLine($"PID={ProcessId} Attached={Attached} GameState=0x{_gameState:X} Status={Status}");
+        sb.AppendLine($"PID={ProcessId} Attached={Attached} GameStatesRoot=0x{_gameState:X} Status={Status}");
         if (!Attached || _gameState == 0) return sb.ToString();
 
-        var needles = new[] { "Дары", "дани", "Поднести", "Ritual", "Favours", "Tribute", "Defer", "Reroll", "Inventory" };
-        bool IsHeapPtr(long p) => p > 0x10000000000 && p < 0x7FFFFFFFFFFF;
-        bool IsAsciiOrRu(string s) => s.Length >= 3 && s.Length <= 40 && s.All(c => c >= 32 && c != 0xFFFD);
+        // Properly dereference GameStates -> States[InGameStateIndex] (index 4, stride 16)!
+        long inGameState = ReadPtr(_gameState + _o.GameState_States + _o.InGameStateIndex * _o.GameState_StateStride);
+        long areaPtr = inGameState > 0x10000 ? ReadPtr(inGameState + _o.InGameState_AreaInstance) : 0;
+        sb.AppendLine($"InGameState=0x{inGameState:X} AreaInstance=0x{areaPtr:X} (AreaOff={_o.InGameState_AreaInstance}/0x{_o.InGameState_AreaInstance:X})");
+        if (inGameState <= 0x10000) return sb.ToString();
 
-        sb.AppendLine("\n--- Scan InGameState [0x000..0x480] for pointers containing UI/Ritual text or valid child vectors ---");
-        var buf = new byte[0x480];
-        if (ReadProcessMemory(_handle, _gameState, buf, buf.Length, out int rd) && rd >= 0x100)
+        var needles = new[] { "Дары", "дани", "Поднести", "Ritual", "Favours", "Tribute", "Defer", "Reroll", "Inventory", "Stash", "Хозяину" };
+        bool IsHeapPtr(long p) => p > 0x10000000000 && p < 0x7FFFFFFFFFFF;
+        bool IsAsciiOrRu(string s) => s.Length >= 3 && s.Length <= 48 && s.All(c => c >= 32 && c != 0xFFFD);
+
+        sb.AppendLine("\n--- Scan InGameState [0x000..0x600] for UI/Ritual pointers & child vectors ---");
+        var buf = new byte[0x600];
+        if (ReadProcessMemory(_handle, inGameState, buf, buf.Length, out int rd) && rd >= 0x200)
         {
             for (int off = 0; off < rd - 8; off += 8)
             {
                 long p = BitConverter.ToInt64(buf, off);
                 if (!IsHeapPtr(p)) continue;
 
-                // Read first 0x120 bytes of candidate object
-                var childBuf = new byte[0x120];
+                var childBuf = new byte[0x180];
                 if (!ReadProcessMemory(_handle, p, childBuf, childBuf.Length, out int cr) || cr < 0x80) continue;
 
-                // Check direct UTF-16 string pointers & small inline strings
                 string hitStr = "";
                 for (int co = 0; co < cr - 16; co += 8)
                 {
                     long sp = BitConverter.ToInt64(childBuf, co);
                     if (IsHeapPtr(sp))
                     {
-                        var st = ReadUtf16Raw(sp, 28);
+                        var st = ReadUtf16Raw(sp, 32);
                         if (IsAsciiOrRu(st) && needles.Any(n => st.Contains(n, StringComparison.OrdinalIgnoreCase)))
                         { hitStr = $"[+0x{co:X}]='{st}'"; break; }
                     }
                 }
 
-                // Check if it looks like a UI root with StdVector children (begin < end, diff divisible by 8, count 1..200)
                 var vecHits = new List<string>();
-                for (int vo = 0x20; vo < cr - 16; vo += 8)
+                for (int vo = 0x18; vo < cr - 16; vo += 8)
                 {
                     long beg = BitConverter.ToInt64(childBuf, vo);
                     long end = BitConverter.ToInt64(childBuf, vo + 8);
                     long diff = end - beg;
-                    if (IsHeapPtr(beg) && IsHeapPtr(end) && diff >= 8 && diff <= 200 * 8 && diff % 8 == 0)
+                    if (IsHeapPtr(beg) && IsHeapPtr(end) && diff >= 8 && diff <= 250 * 8 && diff % 8 == 0)
                         vecHits.Add($"vec+0x{vo:X}({diff / 8})");
                 }
 
-                if (hitStr.Length > 0 || vecHits.Count >= 2)
+                if (hitStr.Length > 0 || vecHits.Count >= 1)
                 {
                     sb.AppendLine($"  IGS+0x{off:X3} ({off}) -> 0x{p:X} {hitStr} {string.Join(" ", vecHits.Take(6))}");
                 }
             }
         }
 
-        // Also inspect InGameState -> AreaInstance +0x0..0x900 for server/ritual vectors
-        long areaPtr = ReadPtrRaw(_gameState + _o.InGameState_AreaInstance);
-        sb.AppendLine($"\n--- AreaInstance=0x{areaPtr:X} (off=0x{_o.InGameState_AreaInstance:X}/{_o.InGameState_AreaInstance}) ---");
+        // Scan AreaInstance -> ServerData/Ritual hints
+        sb.AppendLine($"\n--- AreaInstance=0x{areaPtr:X} ---");
         if (IsHeapPtr(areaPtr))
         {
             var abuf = new byte[0x900];
             if (ReadProcessMemory(_handle, areaPtr, abuf, abuf.Length, out int ar) && ar >= 0x400)
             {
-                for (int off = 0x200; off < ar - 16; off += 8)
+                for (int off = 0; off < ar - 16; off += 8)
                 {
                     long p = BitConverter.ToInt64(abuf, off);
                     if (!IsHeapPtr(p)) continue;
-                    // Look for Ritual-like strings one hop inside
                     var objBuf = new byte[0x100];
                     if (!ReadProcessMemory(_handle, p, objBuf, objBuf.Length, out int or1) || or1 < 0x80) continue;
                     for (int co = 0; co < or1 - 8; co += 8)
@@ -196,7 +197,7 @@ public sealed class GameMemory : IDisposable
                         long sp = BitConverter.ToInt64(objBuf, co);
                         if (!IsHeapPtr(sp)) continue;
                         var st = ReadUtf16Raw(sp, 32);
-                        if (IsAsciiOrRu(st) && (st.Contains("Ritual", StringComparison.OrdinalIgnoreCase) || st.Contains("Favour", StringComparison.OrdinalIgnoreCase) || st.Contains("Дары") || st.Contains("дани")))
+                        if (IsAsciiOrRu(st) && needles.Any(n => st.Contains(n, StringComparison.OrdinalIgnoreCase)))
                         {
                             sb.AppendLine($"  Area+0x{off:X3} ({off}) -> 0x{p:X} [+0x{co:X}]='{st}'");
                             break;
