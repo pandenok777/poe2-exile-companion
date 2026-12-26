@@ -62,7 +62,9 @@ internal static class Program
         var priceMod = new PriceCheckerModule();
         priceMod.AttachOverlay(priceOverlay);
         var tweaksMod = new GameTweaksModule();
+        var altarOverlay = new AltarOverlayForm(mainWindow);
         var altarMod = new AltarScannerModule();
+        altarMod.AttachOverlay(altarOverlay);
         var settingsMod = new SettingsModule();
 
         registry.RegisterBuiltIn(threatMod);

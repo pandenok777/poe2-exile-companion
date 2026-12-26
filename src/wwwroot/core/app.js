@@ -873,42 +873,82 @@
   // ==================== MODULE: ALTAR SCANNER ====================
   async function renderAltarScanner(host) {
     const d = await ipc.call('altar.getConfig');
+    const c = d.config || {};
     const hist = d.history || [];
+    const last = d.lastMatches || [];
     host.innerHTML = `
       <div class="screen-head">
         <div>
-          <div class="screen-title">Сканер Алтаря (Ритуал)</div>
-          <div class="screen-sub">Мгновенная оценка наград по локальному кэшу (${d.cacheCount || 0} позиций · 0 запросов к Trade2 API)</div>
+          <div class="screen-title">Авто-сканер Алтаря (Ритуал)</div>
+          <div class="screen-sub">Автоматический OCR + детект реролла + оверлей, отсортированный по цене (${d.cacheCount || 0} позиций в кэше · 0 запросов Trade2)</div>
         </div>
         <div class="row">
-          <button class="btn btn-primary" id="al-check-clip">Проверить буфер (Alt+A)</button>
-          <button class="btn" id="al-clear">Очистить историю</button>
+          <button class="btn btn-primary" id="al-scan-now">Сканировать сейчас (Alt+A)</button>
+          <button class="btn" id="al-preview">Показать оверлей</button>
+          <button class="btn" id="al-hide">Скрыть оверлей</button>
         </div>
       </div>
 
       <div class="card card-gold" style="margin-bottom:14px">
-        <div class="card-title">Мгновенный поиск по кэшу (омены, валюта, уники, фрагменты)</div>
-        <div class="row">
-          <input class="input" id="al-search" style="flex:1" placeholder="Введите название предмета (например: Omen, Divine, Rathpith)..."/>
-          <button class="btn" id="al-btn-search">Найти</button>
+        <div class="card-title">Автоматическое сканирование и оверлей</div>
+        <div class="grid-3">
+          <label class="row" style="gap:8px;cursor:pointer">
+            <input type="checkbox" id="al-auto" ${c.autoScanEnabled ? 'checked' : ''}/>
+            <span><b>Авто-скан</b> (по таймеру, пока активна PoE 2)</span>
+          </label>
+          <div class="field">
+            <label>Интервал проверки (сек)</label>
+            <input class="input mono" id="al-interval" type="number" min="1" max="15" value="${c.scanIntervalSec ?? 2}"/>
+          </div>
+          <div class="field">
+            <label>Мин. цена в оверлее (Chaos)</label>
+            <input class="input mono" id="al-minc" type="number" min="0" step="1" value="${c.minChaosFilter ?? 1}"/>
+          </div>
         </div>
-        <div id="al-search-results" style="margin-top:10px"></div>
+        <div class="screen-sub" style="margin-top:8px">При нажатии <b>реролла</b> в Алтаре картинка меняется → сканер сам перечитывает награды и обновляет список сверху вниз от самых дорогих. Оверлей можно перетаскивать ЛКМ!</div>
       </div>
 
-      <div class="card">
-        <div class="card-title">История проверенных наград Алтаря (${hist.length})</div>
-        ${hist.length === 0
-          ? `<div class="screen-sub">Наведите на награду в окне Алтаря и нажмите Ctrl+C → Alt+A (или кнопку «Проверить буфер»).</div>`
-          : `<table class="table"><thead><tr><th>Время</th><th>Предмет</th><th>Цена</th><th>Вердикт</th></tr></thead><tbody>
-              ${hist.map(h => `<tr>
-                <td class="mono" style="color:var(--muted)">${h.checkedAt}</td>
-                <td><b>${h.name}</b> ${h.baseType ? `<span class="screen-sub">(${h.baseType})</span>` : ''}</td>
-                <td class="mono" style="color:var(--accent)"><b>${h.priceText} ${h.currencyKey}</b></td>
-                <td><span class="status-pill">${h.tag}</span></td>
-              </tr>`).join('')}
-            </tbody></table>`}
+      <div class="grid-2" style="margin-bottom:14px">
+        <div class="card">
+          <div class="card-title">Последний авто-скан Алтаря (${last.length})</div>
+          ${last.length === 0
+            ? `<div class="screen-sub">Пока пусто. Включите авто-скан или нажмите «Сканировать сейчас» в окне Алтаря.</div>`
+            : `<table class="table"><thead><tr><th>Предмет</th><th>Цена</th><th>Тег</th></tr></thead><tbody>
+                ${last.map(it => `<tr>
+                  <td><b>${it.name}</b></td>
+                  <td class="mono" style="color:var(--accent)"><b>${it.priceText} ${it.currencyKey}</b></td>
+                  <td><span class="status-pill">${it.tag}</span></td>
+                </tr>`).join('')}
+              </tbody></table>`}
+        </div>
+
+        <div class="card">
+          <div class="card-title">Мгновенный поиск по кэшу</div>
+          <div class="row">
+            <input class="input" id="al-search" style="flex:1" placeholder="Omen, Divine, Rathpith..."/>
+            <button class="btn" id="al-btn-search">Найти</button>
+          </div>
+          <div id="al-search-results" style="margin-top:10px"></div>
+        </div>
       </div>
     `;
+
+    const saveCfg = () => ipc.call('altar.saveConfig', {
+      autoScanEnabled: document.getElementById('al-auto').checked,
+      scanIntervalSec: Math.max(1, Math.min(15, +document.getElementById('al-interval').value || 2)),
+      minChaosFilter: Math.max(0, +document.getElementById('al-minc').value || 0)
+    });
+    document.getElementById('al-auto').onchange = () => { saveCfg(); toast('Авто-скан Алтаря обновлён'); };
+    document.getElementById('al-interval').onchange = saveCfg;
+    document.getElementById('al-minc').onchange = saveCfg;
+    document.getElementById('al-scan-now').onclick = async () => {
+      toast('Сканирую окно Алтаря...');
+      const r = await ipc.call('altar.scanNow');
+      toast(`Найдено ценных наград: ${r.count || 0}`);
+      renderAltarScanner(host);
+    };
+    document.getElementById('al-preview').onclick = () => ipc.call('altar.toggleOverlayPreview');
+    document.getElementById('al-hide').onclick = () => ipc.call('altar.hideOverlay');
 
     const runSearch = async () => {
       const q = document.getElementById('al-search').value.trim();
@@ -918,10 +958,9 @@
       const items = r.items || [];
       box.innerHTML = items.length === 0
         ? `<div class="screen-sub">Ничего не найдено в локальном кэше.</div>`
-        : `<table class="table"><thead><tr><th>Название</th><th>Категория</th><th>Цена</th><th>Тег</th></tr></thead><tbody>
+        : `<table class="table"><thead><tr><th>Название</th><th>Цена</th><th>Тег</th></tr></thead><tbody>
             ${items.map(it => `<tr>
               <td><b>${it.name}</b> <span class="screen-sub">${it.baseType}</span></td>
-              <td class="screen-sub">${it.category}</td>
               <td class="mono" style="color:var(--accent)">${it.priceDiv >= 0.95 ? `${it.priceDiv} div` : `${it.priceChaos} c`}</td>
               <td><span class="status-pill">${it.tag}</span></td>
             </tr>`).join('')}
@@ -929,12 +968,6 @@
     };
     document.getElementById('al-btn-search').onclick = runSearch;
     document.getElementById('al-search').onkeydown = (e) => { if (e.key === 'Enter') runSearch(); };
-    document.getElementById('al-check-clip').onclick = async () => {
-      const r = await ipc.call('altar.checkClipboard');
-      if (r.ok) { toast(`Алтарь: ${r.entry.name} — ${r.entry.priceText} ${r.entry.currencyKey} (${r.entry.tag})`); renderAltarScanner(host); }
-      else toast(r.message || 'Нет текста в буфере');
-    };
-    document.getElementById('al-clear').onclick = async () => { await ipc.call('altar.clearHistory'); renderAltarScanner(host); };
   }
 
   // ==================== MODULE 4: SETTINGS ====================
