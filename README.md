@@ -5,6 +5,7 @@
 **Умный комбайн для Path of Exile 2 (RU & EN): Прайс-чекер с аналитикой модов, AutoFilter с 32 звуковыми темами и Помощник с авто-фласками**
 
 [![Latest Release](https://img.shields.io/github/v/release/pandenok777/poe2-exile-companion?style=for-the-badge&color=d4a853)](https://github.com/pandenok777/poe2-exile-companion/releases/latest)
+[![Themes](https://img.shields.io/badge/Themes-16%20Independent-22d3ee?style=for-the-badge)](https://github.com/pandenok777/poe2-exile-companion/releases/latest)
 [![.NET 8](https://img.shields.io/badge/.NET-8.0%20Windows-512BD4?style=for-the-badge&logo=dotnet)](https://dotnet.microsoft.com/)
 [![WebView2](https://img.shields.io/badge/UI-WebView2%20Tactical%20Graphite-1f2937?style=for-the-badge)](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x64-0078D6?style=for-the-badge)](https://github.com/pandenok777/poe2-exile-companion/releases/latest)
@@ -49,17 +50,23 @@
 
 ---
 
-### 🔄 4. Удобство, темы и автообновление
+### ⚡ 4. Оптимизация PoE 2 (`gametweaks`)
+- Автопоиск папки игры (Steam / Standalone) и **безопасный FPS-пресет** для `poe2_production_Config.ini` (тени, GI, bloom, vsync, dynamic resolution) с автоматическим бэкапом и **откатом в 1 клик**.
+- Спецификация и архитектура для интеграции твиков карты (частичный туман войны, постоянные HP-бары, туман Делириума).
+
+---
+
+### 🔄 5. Удобство, 16 тем и автообновление
+- **16 независимых тем оформления** (`Tactical Graphite`, `Obsidian Brass`, `Frost Glass`, `Crimson Atlas`, `Emerald Ritual`, `Violet Delirium`, `Solar Parchment`, `Neon Synth` и др.) — отдельно для главного окна, поп-апа и HUD.
 - **Простой и расширенный режимы интерфейса:** новичкам — только главное в пару кликов, продвинутым игрокам — тонкая настройка всех правил, фильтров и `offsets.json`.
 - **Автообновление в 1 клик (GitHub Releases):** программа сама проверяет свежие версии, скачивает обновление, сохраняет твои настройки (`user_config.json`) и звуки (`sounds/`) и сама перезапускается.
-- **Горячо заменяемые темы оформления:** стиль главного окна, поп-апа и HUD меняется мгновенно без пересборки программы.
 - **Гибкие хоткеи:** все сочетания клавиш легко переназначаются под себя прямо в настройках.
 
 ---
 
 ## 🚀 Установка и запуск
 
-1. Скачай **`ExileCompanion-v2.3.0-win-x64.zip`** из раздела [Releases](https://github.com/pandenok777/poe2-exile-companion/releases/latest).
+1. Скачай **`ExileCompanion-v2.4.0-win-x64.zip`** из раздела [Releases](https://github.com/pandenok777/poe2-exile-companion/releases/latest).
 2. Распакуй в любую удобную папку (например, `C:\Games\ExileCompanion`).
 3. Убедись, что установлен [.NET 8 Desktop Runtime (x64)](https://dotnet.microsoft.com/en-us/download/dotnet/8.0).
 4. Запусти **`ExileCompanion.exe`** (для работы модуля «Помощник» потребуются права Администратора).

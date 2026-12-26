@@ -1,0 +1,18 @@
+{
+  "id": "solar-parchment",
+  "name": "Solar Parchment",
+  "targets": [
+    "main",
+    "popup",
+    "hud"
+  ],
+  "hud": {
+    "bgHex": "#F4EFE6",
+    "borderHex": "#7C5200",
+    "textHex": "#1E1B16",
+    "mutedHex": "#645C4F",
+    "okHex": "#15803D",
+    "warnHex": "#B45309",
+    "dangerHex": "#B91C1C"
+  }
+}

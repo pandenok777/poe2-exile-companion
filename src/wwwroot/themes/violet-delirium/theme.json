@@ -1,0 +1,18 @@
+{
+  "id": "violet-delirium",
+  "name": "Violet Delirium",
+  "targets": [
+    "main",
+    "popup",
+    "hud"
+  ],
+  "hud": {
+    "bgHex": "#110F18",
+    "borderHex": "#7C3AED",
+    "textHex": "#EFEAF8",
+    "mutedHex": "#9B93AE",
+    "okHex": "#34D399",
+    "warnHex": "#FBBF24",
+    "dangerHex": "#F87171"
+  }
+}

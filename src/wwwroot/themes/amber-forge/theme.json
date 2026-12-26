@@ -1,0 +1,18 @@
+{
+  "id": "amber-forge",
+  "name": "Amber Forge",
+  "targets": [
+    "main",
+    "popup",
+    "hud"
+  ],
+  "hud": {
+    "bgHex": "#14100D",
+    "borderHex": "#C2410C",
+    "textHex": "#F6EEE6",
+    "mutedHex": "#AA998A",
+    "okHex": "#4ADE80",
+    "warnHex": "#FBBF24",
+    "dangerHex": "#F87171"
+  }
+}

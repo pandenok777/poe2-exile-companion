@@ -1,0 +1,18 @@
+{
+  "id": "cobalt-sanctum",
+  "name": "Cobalt Sanctum",
+  "targets": [
+    "main",
+    "popup",
+    "hud"
+  ],
+  "hud": {
+    "bgHex": "#0B1120",
+    "borderHex": "#D4A853",
+    "textHex": "#E8EFFB",
+    "mutedHex": "#8FA2C2",
+    "okHex": "#34D399",
+    "warnHex": "#FBBF24",
+    "dangerHex": "#F87171"
+  }
+}

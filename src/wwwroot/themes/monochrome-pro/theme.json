@@ -1,0 +1,18 @@
+{
+  "id": "monochrome-pro",
+  "name": "Monochrome Pro",
+  "targets": [
+    "main",
+    "popup",
+    "hud"
+  ],
+  "hud": {
+    "bgHex": "#101010",
+    "borderHex": "#A3A3A3",
+    "textHex": "#F5F5F5",
+    "mutedHex": "#8F8F8F",
+    "okHex": "#D4D4D4",
+    "warnHex": "#A3A3A3",
+    "dangerHex": "#EF4444"
+  }
+}

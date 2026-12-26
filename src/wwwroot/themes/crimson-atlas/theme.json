@@ -1,0 +1,18 @@
+{
+  "id": "crimson-atlas",
+  "name": "Crimson Atlas",
+  "targets": [
+    "main",
+    "popup",
+    "hud"
+  ],
+  "hud": {
+    "bgHex": "#111012",
+    "borderHex": "#B83238",
+    "textHex": "#F1ECEF",
+    "mutedHex": "#9E9499",
+    "okHex": "#34D399",
+    "warnHex": "#F59E0B",
+    "dangerHex": "#EF4444"
+  }
+}

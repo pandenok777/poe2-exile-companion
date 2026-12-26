@@ -1,0 +1,18 @@
+{
+  "id": "ash-minimal",
+  "name": "Ash Minimal",
+  "targets": [
+    "main",
+    "popup",
+    "hud"
+  ],
+  "hud": {
+    "bgHex": "#18181B",
+    "borderHex": "#71717A",
+    "textHex": "#FAFAFA",
+    "mutedHex": "#A1A1AA",
+    "okHex": "#4ADE80",
+    "warnHex": "#FACC15",
+    "dangerHex": "#F87171"
+  }
+}

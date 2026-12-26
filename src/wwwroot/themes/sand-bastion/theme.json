@@ -1,0 +1,18 @@
+{
+  "id": "sand-bastion",
+  "name": "Sand Bastion",
+  "targets": [
+    "main",
+    "popup",
+    "hud"
+  ],
+  "hud": {
+    "bgHex": "#15120E",
+    "borderHex": "#A68246",
+    "textHex": "#F3EDE2",
+    "mutedHex": "#A89B86",
+    "okHex": "#4ADE80",
+    "warnHex": "#EAB308",
+    "dangerHex": "#F87171"
+  }
+}

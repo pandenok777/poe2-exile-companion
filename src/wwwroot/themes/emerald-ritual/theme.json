@@ -1,0 +1,18 @@
+{
+  "id": "emerald-ritual",
+  "name": "Emerald Ritual",
+  "targets": [
+    "main",
+    "popup",
+    "hud"
+  ],
+  "hud": {
+    "bgHex": "#0D1311",
+    "borderHex": "#1E9B54",
+    "textHex": "#EAF4EF",
+    "mutedHex": "#8FA89C",
+    "okHex": "#34D399",
+    "warnHex": "#F59E0B",
+    "dangerHex": "#EF4444"
+  }
+}

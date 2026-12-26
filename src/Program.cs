@@ -5,6 +5,7 @@ using ExileCompanion.Core;
 using ExileCompanion.Core.Modules;
 using ExileCompanion.Economy;
 using ExileCompanion.Modules.AutoFilter;
+using ExileCompanion.Modules.GameTweaks;
 using ExileCompanion.Modules.PriceChecker;
 using ExileCompanion.Modules.Settings;
 using ExileCompanion.Modules.Threat;
@@ -59,11 +60,13 @@ internal static class Program
         var autoFilterMod = new AutoFilterModule();
         var priceMod = new PriceCheckerModule();
         priceMod.AttachOverlay(priceOverlay);
+        var tweaksMod = new GameTweaksModule();
         var settingsMod = new SettingsModule();
 
         registry.RegisterBuiltIn(threatMod);
         registry.RegisterBuiltIn(autoFilterMod);
         registry.RegisterBuiltIn(priceMod);
+        registry.RegisterBuiltIn(tweaksMod);
         registry.RegisterBuiltIn(settingsMod);
 
         foreach (var mod in registry.Modules)

@@ -151,3 +151,29 @@ wwwroot/themes/<id>/
 * **Обязательный реестр ID символов в `sprite.svg`:**
   * *Модули:* `#icon-brand`, `#icon-threat`, `#icon-filter`, `#icon-scales`, `#icon-settings`, `#icon-plugin` (запасная иконка для новых модулей).
   * *Действия:* `#icon-sync`, `#icon-dice`, `#icon-lock`, `#icon-unlock`, `#icon-undo`, `#icon-redo`, `#icon-save`, `#icon-play`, `#icon-stop`, `#icon-pin`, `#icon-external`, `#icon-copy`, `#icon-trash`, `#icon-folder`, `#icon-upload`, `#icon-download`, `#icon-palette`, `#icon-sound`, `#icon-volume`, `#icon-shield`, `#icon-warning`, `#icon-check`, `#icon-close`, `#icon-minimize`, `#icon-maximize`, `#icon-chevron-right`, `#icon-eye`.
+
+
+---
+
+## 9. Расширенный каталог тем v4.0 (16 независимых тем)
+
+В общих настройках программы **3 независимых селектора** (`mainTheme` — главное окно, `popupSkin` — попап прайс-чекера, `hudTheme` — HUD помощника). Можно выбрать **разные** темы для каждого элемента или нажать **«Применить ко всем 3»**.
+
+| # | ID темы | Название | Палитра / Характер |
+|---|---|---|---|
+| 1 | `tactical-graphite` | Tactical Graphite | Чистый графит + янтарное золото (по умолчанию) |
+| 2 | `obsidian-brass` | Obsidian Brass | Глубокий обсидиан + античная латунь |
+| 3 | `frost-glass` | Frost Glass | Полупрозрачный лёд + стальной синий |
+| 4 | `compact-hud` | Compact HUD | Минималистичная ультракомпактная (фокус на попап/HUD) |
+| 5 | `crimson-atlas` | Crimson Atlas | Тёмный уголь + багровый акцент Атласа |
+| 6 | `emerald-ritual` | Emerald Ritual | Чёрно-хвойный + изумруд Ритуала |
+| 7 | `violet-delirium` | Violet Delirium | Дымчатый индиго + фиолетовый Делириум |
+| 8 | `amber-forge` | Amber Forge | Тёплый базальт + медный кузнечный оранжевый |
+| 9 | `nordic-slate` | Nordic Slate | Холодный сланец + небесный циан |
+| 10 | `sand-bastion` | Sand Bastion | Тёмная умбра + пустынное золото |
+| 11 | `solar-parchment` | Solar Parchment | Светлая контрастная тема (тёплый пергамент) |
+| 12 | `monochrome-pro` | Monochrome Pro | Строгий чёрно-белый без цветовых акцентов |
+| 13 | `neon-synth` | Neon Synth | Кибер-графит + маджента/циан |
+| 14 | `cobalt-sanctum` | Cobalt Sanctum | Ночной кобальт + мягкий золотой |
+| 15 | `ash-minimal` | Ash Minimal | Плоский матовый пепел, минимум рамок |
+| 16 | `custom-theme` | Моя тема (JSON/CSS) | Редактируемая палитра из `wwwroot/themes/custom-theme/` |

@@ -1,0 +1,18 @@
+{
+  "id": "neon-synth",
+  "name": "Neon Synth",
+  "targets": [
+    "main",
+    "popup",
+    "hud"
+  ],
+  "hud": {
+    "bgHex": "#0D0B16",
+    "borderHex": "#22D3EE",
+    "textHex": "#F2EDFF",
+    "mutedHex": "#9A90B8",
+    "okHex": "#22D3EE",
+    "warnHex": "#FACC15",
+    "dangerHex": "#F43F5E"
+  }
+}

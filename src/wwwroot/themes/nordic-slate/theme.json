@@ -1,0 +1,18 @@
+{
+  "id": "nordic-slate",
+  "name": "Nordic Slate",
+  "targets": [
+    "main",
+    "popup",
+    "hud"
+  ],
+  "hud": {
+    "bgHex": "#0F141A",
+    "borderHex": "#0284C7",
+    "textHex": "#E6F1F8",
+    "mutedHex": "#8EA3B5",
+    "okHex": "#34D399",
+    "warnHex": "#FBBF24",
+    "dangerHex": "#F87171"
+  }
+}
