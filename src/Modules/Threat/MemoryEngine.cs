@@ -311,6 +311,51 @@ public sealed class GameMemory : IDisposable
                 }
                 sb.AppendLine($"  [{i}] 0x{child:X}: {string.Join(" ", info.Take(10))}");
             }
+
+            // Focused search inside IGS+0x5C0 for ASCII/UTF-16 "Metadata/Items" or ".dds" icon paths (depth 4)
+            sb.AppendLine("\n--- Focused search inside IGS+0x5C0 for item metadata/icons ---");
+            var seen2 = new HashSet<long>();
+            int iconHits = 0;
+            void FindItems(long node, string path, int d)
+            {
+                if (d > 4 || iconHits >= 40 || !IsHeapPtr(node) || !seen2.Add(node)) return;
+                var nb = new byte[0x180];
+                if (!ReadProcessMemory(_handle, node, nb, nb.Length, out int nr) || nr < 0x40) return;
+                for (int o = 0; o < nr - 8; o += 8)
+                {
+                    long p = BitConverter.ToInt64(nb, o);
+                    if (!IsHeapPtr(p)) continue;
+                    // Check UTF-16
+                    var st = ReadUtf16Raw(p, 72);
+                    if (st.Length >= 8 && st.All(c => c >= 32 && c < 127) &&
+                        (st.Contains("Metadata/Items", StringComparison.OrdinalIgnoreCase) || st.Contains("Art/2DItems", StringComparison.OrdinalIgnoreCase) || st.EndsWith(".dds", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        sb.AppendLine($"  ITEM {path}+0x{o:X} -> '{st}'");
+                        iconHits++;
+                        if (iconHits >= 40) return;
+                        continue;
+                    }
+                    // Check StdVector of child UI/item pointers (count 1..30)
+                    if (d < 3 && o >= 0x18 && o + 8 < nr - 8)
+                    {
+                        long e = BitConverter.ToInt64(nb, o + 8);
+                        long diff = e - p;
+                        if (IsHeapPtr(e) && diff >= 8 && diff <= 30 * 8 && diff % 8 == 0)
+                        {
+                            int cnt = (int)(diff / 8);
+                            for (int j = 0; j < Math.Min(cnt, 20); j++)
+                            {
+                                long el = ReadPtrRaw(p + j * 8);
+                                if (IsHeapPtr(el)) FindItems(el, $"{path}+v(0x{o:X})[{j}]", d + 1);
+                            }
+                            continue;
+                        }
+                    }
+                    if (d < 2 && o >= 0x10 && o <= 0x120) FindItems(p, $"{path}+0x{o:X}", d + 1);
+                }
+            }
+            FindItems(uiRoot, "UI", 0);
+            sb.AppendLine($"Total item/icon hits: {iconHits}, visited: {seen2.Count}");
         }
 
         return sb.ToString();

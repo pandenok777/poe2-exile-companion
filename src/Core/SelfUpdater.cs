@@ -15,7 +15,7 @@ public sealed record UpdateCheckResult(
 
 public static class SelfUpdater
 {
-    public const string CurrentVersion = "2.10.6";
+    public const string CurrentVersion = "2.10.7";
     public const string Repo = "pandenok777/poe2-exile-companion";
 
     private static readonly HttpClient Http = CreateClient();
