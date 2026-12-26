@@ -42,10 +42,22 @@ public sealed class AltarScannerModule : ICompanionModule
     private bool _pinnedPreview;
     private string _activeEngineStatus = "Ожидание...";
 
-    private static readonly string[] AltarHeaderKeywords =
+    private static readonly string[] AltarBlacklistHeaders =
     {
-        "ритуал", "подношени", "отложить", "переброс", "осталось дани", "алтарь ритуала",
-        "ritual", "favours", "tribute", "defer", "reroll", "ritual altar"
+        "тайник", "вкладки тайника", "премиум", "обмен валюты", "торгов", "покупатель",
+        "stash", "currency exchange", "merchant", "passive skill", "атлас", "atlas"
+    };
+
+    private static readonly string[] AltarUniqueHeaders =
+    {
+        "подношения ритуала", "алтарь ритуала", "осталось дани",
+        "ritual favours", "ritual altar"
+    };
+
+    private static readonly string[] AltarPairKeywords =
+    {
+        "отложить", "переброс", "подношени", "дань",
+        "defer", "reroll", "favours", "tribute"
     };
 
     public void AttachOverlay(AltarOverlayForm overlay)
@@ -314,7 +326,12 @@ public sealed class AltarScannerModule : ICompanionModule
     private static bool IsAltarWindowText(string ocrText)
     {
         var low = ocrText.ToLowerInvariant();
-        return AltarHeaderKeywords.Any(k => low.Contains(k, StringComparison.OrdinalIgnoreCase));
+        if (AltarBlacklistHeaders.Any(b => low.Contains(b, StringComparison.OrdinalIgnoreCase)))
+            return false;
+        if (AltarUniqueHeaders.Any(u => low.Contains(u, StringComparison.OrdinalIgnoreCase)))
+            return true;
+        int pairHits = AltarPairKeywords.Count(k => low.Contains(k, StringComparison.OrdinalIgnoreCase));
+        return pairHits >= 2;
     }
 
     private (bool Ok, bool IsOpen, List<AltarOverlayItem> Items, string Note) TryReadAltarFromMemory()
