@@ -4,6 +4,7 @@ using System.Text.Json;
 using ExileCompanion.Core;
 using ExileCompanion.Core.Modules;
 using ExileCompanion.Economy;
+using ExileCompanion.Modules.AltarScanner;
 using ExileCompanion.Modules.AutoFilter;
 using ExileCompanion.Modules.GameTweaks;
 using ExileCompanion.Modules.PriceChecker;
@@ -61,12 +62,14 @@ internal static class Program
         var priceMod = new PriceCheckerModule();
         priceMod.AttachOverlay(priceOverlay);
         var tweaksMod = new GameTweaksModule();
+        var altarMod = new AltarScannerModule();
         var settingsMod = new SettingsModule();
 
         registry.RegisterBuiltIn(threatMod);
         registry.RegisterBuiltIn(autoFilterMod);
         registry.RegisterBuiltIn(priceMod);
         registry.RegisterBuiltIn(tweaksMod);
+        registry.RegisterBuiltIn(altarMod);
         registry.RegisterBuiltIn(settingsMod);
 
         foreach (var mod in registry.Modules)
