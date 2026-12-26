@@ -34,6 +34,7 @@ public sealed class AltarScannerModule : ICompanionModule
 
     private ModuleContext _ctx = null!;
     private AltarOverlayForm? _overlay;
+    private RitualIconMatcher _iconMatcher = null!;
     private System.Threading.Timer? _scanTimer;
     private readonly List<AltarScanEntry> _history = new();
     private List<AltarOverlayItem> _lastMatches = new();
@@ -76,6 +77,8 @@ public sealed class AltarScannerModule : ICompanionModule
     public Task InitializeAsync(ModuleContext ctx, CancellationToken ct)
     {
         _ctx = ctx;
+        _iconMatcher = new RitualIconMatcher(ctx.Config.DataDir);
+        _ = Task.Run(() => _iconMatcher.SyncIconsAsync(ctx.Economy.Current, 160));
         _scanTimer = new System.Threading.Timer(_ => _ = AutoScanTickAsync(), null, 3000, 1000);
         return Task.CompletedTask;
     }
@@ -88,8 +91,15 @@ public sealed class AltarScannerModule : ICompanionModule
             history = _history.Take(30).ToList(),
             lastMatches = _lastMatches,
             activeEngineStatus = _activeEngineStatus,
+            iconCount = _iconMatcher.LoadedCount,
             cacheCount = _ctx.Economy.Current.Items.Count
         }));
+
+        ipc.Register("altar.syncIcons", async (_, ct) =>
+        {
+            int n = await _iconMatcher.SyncIconsAsync(_ctx.Economy.Current, 180, ct);
+            return new { ok = true, count = n, message = $"Загружено иконок для матчинга: {n}" };
+        });
 
         ipc.Register("altar.saveConfig", (payload, _) =>
         {
@@ -201,7 +211,40 @@ public sealed class AltarScannerModule : ICompanionModule
         return new ModuleStatusSnapshot(auto ? ModuleHealthState.Active : ModuleHealthState.Idle, auto ? "Авто-OCR" : "Ручной");
     }
 
-    public void Dispose() => _scanTimer?.Dispose();
+    public void Dispose()
+    {
+        _scanTimer?.Dispose();
+        _iconMatcher?.Dispose();
+    }
+
+    private List<AltarOverlayItem> MatchAltarGridByIcons(RECT rect, int winW, int winH)
+    {
+        try
+        {
+            if (_iconMatcher.LoadedCount == 0) return new();
+            // Ritual 'Дары' 8x7 item grid region inside PoE 2 window
+            int gx = rect.Left + (int)(winW * 0.25);
+            int gy = rect.Top + (int)(winH * 0.25);
+            int gw = Math.Max(64, (int)(winW * 0.27));
+            int gh = Math.Max(64, (int)(winH * 0.56));
+            using var gridBmp = new Bitmap(gw, gh, PixelFormat.Format24bppRgb);
+            using (var g = Graphics.FromImage(gridBmp))
+                g.CopyFromScreen(gx, gy, 0, 0, new Size(gw, gh));
+
+            var hits = _iconMatcher.MatchGrid(gridBmp, cols: 8, rows: 7, minScore: 0.72f);
+            var eco = _ctx.Economy.Current;
+            return hits.Select(h =>
+            {
+                string pt, ck;
+                if (h.PriceDiv >= 0.95) { pt = $"{h.PriceDiv:0.##}"; ck = "div"; }
+                else if (h.PriceChaos >= 1.0) { pt = $"{h.PriceChaos:0.#}"; ck = "c"; }
+                else { pt = $"{Math.Max(1, Math.Round(h.PriceDiv * Math.Max(1, eco.DivineToExalted))):0}"; ck = "ex"; }
+                string tag = h.PriceDiv >= 1.0 ? "Топ" : (h.PriceChaos >= 5.0 ? "Продать" : "Мелочь");
+                return new AltarOverlayItem($"{h.Name} ({(int)(h.Score * 100)}%)", pt, ck, Math.Round(h.PriceDiv, 3), tag);
+            }).ToList();
+        }
+        catch { return new(); }
+    }
 
     private DateTime _lastTick = DateTime.MinValue;
 
@@ -270,13 +313,20 @@ public sealed class AltarScannerModule : ICompanionModule
                         }
                         catch { screenVisible = false; }
                     }
-                    _activeEngineStatus = screenVisible ? "Память + экран: Дары открыты" : "Окно Дары закрыто";
-                    _lastMatches = memItems;
+                    _activeEngineStatus = screenVisible ? $"Память + Иконки ({_iconMatcher.LoadedCount})" : "Окно Дары закрыто";
                     if (screenVisible)
-                        _overlay?.UpdateItems(memItems, memNote, show: true);
+                    {
+                        var iconItems = MatchAltarGridByIcons(rect, winW, winH);
+                        _lastMatches = iconItems;
+                        _overlay?.UpdateItems(iconItems, $"{memNote} · иконок: {iconItems.Count}", show: true);
+                        return iconItems;
+                    }
                     else
+                    {
+                        _lastMatches = new List<AltarOverlayItem>();
                         _overlay?.HideOverlay();
-                    return memItems;
+                        return _lastMatches;
+                    }
                 }
                 if (memOk && !memOpen)
                 {

@@ -1127,6 +1127,7 @@
         </div>
         <div class="row">
           <button class="btn btn-primary" id="al-scan-now">Сканировать сейчас (Alt+A)</button>
+          <button class="btn" id="al-sync-icons" title="Скачать PNG-иконки poe.ninja / poe2scout для распознавания сетки Дары">🖼 Иконки (${d.iconCount || 0})</button>
           <button class="btn" id="al-dump-off" title="Сохранить кандидаты оффсетов окна Ритуала в data/ritual_offsets_dump.txt">🔍 Дамп оффсетов</button>
           <button class="btn" id="al-preview">Показать оверлей</button>
           <button class="btn" id="al-hide">Скрыть оверлей</button>
@@ -1222,6 +1223,12 @@
       toast('Сканирую окно Алтаря...');
       const r = await ipc.call('altar.scanNow');
       toast(`Найдено ценных наград: ${r.count || 0}`);
+      renderAltarScanner(host);
+    };
+    document.getElementById('al-sync-icons').onclick = async () => {
+      toast('Скачиваю иконки для распознавания сетки Дары...');
+      const r = await ipc.call('altar.syncIcons');
+      toast(r.message || 'Готово');
       renderAltarScanner(host);
     };
     document.getElementById('al-dump-off').onclick = async () => {
