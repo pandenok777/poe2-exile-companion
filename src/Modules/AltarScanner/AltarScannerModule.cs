@@ -40,6 +40,7 @@ public sealed class AltarScannerModule : ICompanionModule
     private List<AltarOverlayItem> _lastMatches = new();
     private byte[]? _lastHash;
     private int _scanBusy;
+    private int _hdrMissStreak;
     private bool _pinnedPreview;
     private string _activeEngineStatus = "Ожидание...";
 
@@ -300,23 +301,62 @@ public sealed class AltarScannerModule : ICompanionModule
                     {
                         try
                         {
+                            // Check top plaque ("Дары" / "дани") AND bottom button ("Поднести дань Хозяину")
+                            // so rerolls or opened Inventory shifting the window never cause a false hide.
                             int vx = rect.Left + (int)(winW * 0.14), vy = rect.Top + (int)(winH * 0.04);
-                            int vw = (int)(winW * 0.44), vh = (int)(winH * 0.28); // Wider header zone for 16:9 & 21:9
+                            int vw = (int)(winW * 0.48), vh = (int)(winH * 0.30);
                             using var hdrBmp = new Bitmap(vw, vh, PixelFormat.Format24bppRgb);
                             using (var g = Graphics.FromImage(hdrBmp)) g.CopyFromScreen(vx, vy, 0, 0, new Size(vw, vh));
                             var tmpHdr = Path.Combine(Path.GetTempPath(), "ec_altar_hdr.png");
                             hdrBmp.Save(tmpHdr, ImageFormat.Png);
                             var hdrTxt = await RunWindowsOcrAsync(tmpHdr);
                             try { File.Delete(tmpHdr); } catch { }
-                            screenVisible = !string.IsNullOrWhiteSpace(hdrTxt) &&
+
+                            bool hasHeader = !string.IsNullOrWhiteSpace(hdrTxt) &&
                                 (hdrTxt.Contains("Дары", StringComparison.OrdinalIgnoreCase) ||
                                  hdrTxt.Contains("дани", StringComparison.OrdinalIgnoreCase) ||
+                                 hdrTxt.Contains("дань", StringComparison.OrdinalIgnoreCase) ||
                                  hdrTxt.Contains("Поднести", StringComparison.OrdinalIgnoreCase) ||
                                  hdrTxt.Contains("Хозяину", StringComparison.OrdinalIgnoreCase) ||
                                  hdrTxt.Contains("Favours", StringComparison.OrdinalIgnoreCase) ||
                                  hdrTxt.Contains("Tribute", StringComparison.OrdinalIgnoreCase));
+
+                            if (!hasHeader)
+                            {
+                                // Fallback: check bottom button bar ("Поднести дань Хозяину")
+                                int bx = rect.Left + (int)(winW * 0.22), by = rect.Top + (int)(winH * 0.76);
+                                int bw = (int)(winW * 0.44), bh = (int)(winH * 0.14);
+                                using var botBmp = new Bitmap(bw, bh, PixelFormat.Format24bppRgb);
+                                using (var g = Graphics.FromImage(botBmp)) g.CopyFromScreen(bx, by, 0, 0, new Size(bw, bh));
+                                var tmpBot = Path.Combine(Path.GetTempPath(), "ec_altar_bot.png");
+                                botBmp.Save(tmpBot, ImageFormat.Png);
+                                var botTxt = await RunWindowsOcrAsync(tmpBot);
+                                try { File.Delete(tmpBot); } catch { }
+                                hasHeader = !string.IsNullOrWhiteSpace(botTxt) &&
+                                    (botTxt.Contains("Поднести", StringComparison.OrdinalIgnoreCase) ||
+                                     botTxt.Contains("дань", StringComparison.OrdinalIgnoreCase) ||
+                                     botTxt.Contains("Хозяину", StringComparison.OrdinalIgnoreCase) ||
+                                     botTxt.Contains("Defer", StringComparison.OrdinalIgnoreCase) ||
+                                     botTxt.Contains("Tribute", StringComparison.OrdinalIgnoreCase));
+                            }
+
+                            if (hasHeader)
+                            {
+                                _hdrMissStreak = 0;
+                                screenVisible = true;
+                            }
+                            else
+                            {
+                                _hdrMissStreak++;
+                                // Keep tooltip visible across 1 transient miss (e.g. reroll animation), hide after 2 misses
+                                screenVisible = _hdrMissStreak < 2 && _lastMatches.Count > 0;
+                            }
                         }
                         catch { screenVisible = false; }
+                    }
+                    else
+                    {
+                        _hdrMissStreak = 0;
                     }
                     _activeEngineStatus = screenVisible
                         ? (memItems.Count > 0 ? $"Память (прямой список: {memItems.Count})" : $"Память + Иконки ({_iconMatcher.LoadedCount})")
