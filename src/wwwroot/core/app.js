@@ -1128,6 +1128,7 @@
         <div class="row">
           <button class="btn btn-primary" id="al-scan-now">Сканировать сейчас (Alt+A)</button>
           <button class="btn" id="al-sync-icons" title="Скачать PNG-иконки poe.ninja / poe2scout для распознавания сетки Дары">🖼 Иконки (${d.iconCount || 0})</button>
+          <input class="input" id="al-dump-hint" style="width:170px" placeholder="1 награда для дампа (RU/EN)"/>
           <button class="btn" id="al-dump-off" title="Сохранить кандидаты оффсетов окна Ритуала в data/ritual_offsets_dump.txt">🔍 Дамп оффсетов</button>
           <button class="btn" id="al-preview">Показать оверлей</button>
           <button class="btn" id="al-hide">Скрыть оверлей</button>
@@ -1232,8 +1233,9 @@
       renderAltarScanner(host);
     };
     document.getElementById('al-dump-off').onclick = async () => {
-      toast('Снимаю дамп оффсетов Ритуала...');
-      const r = await ipc.call('altar.dumpRitualOffsets');
+      const hint = (document.getElementById('al-dump-hint')?.value || '').trim();
+      toast(hint ? `Ищу в памяти '${hint}'...` : 'Снимаю дамп оффсетов Ритуала...');
+      const r = await ipc.call('altar.dumpRitualOffsets', { hint });
       toast(r.ok ? `Готово! Строк: ${r.lines} → data/ritual_offsets_dump.txt` : (r.message || 'Ошибка'));
     };
     document.getElementById('al-preview').onclick = () => ipc.call('altar.toggleOverlayPreview');

@@ -119,18 +119,21 @@ public sealed class AltarScannerModule : ICompanionModule
             return new { ok = true, count = items.Count, items };
         });
 
-        ipc.Register("altar.dumpRitualOffsets", (_, _) =>
+        ipc.Register("altar.dumpRitualOffsets", (payload, _) =>
         {
             if (!_ctx.IsAdmin)
                 return Task.FromResult<object?>(new { ok = false, message = "Нужны права Администратора!" });
             try
             {
+                var hint = payload?.TryGetProperty("hint", out var he) == true ? (he.GetString() ?? "").Trim() : "";
+                if (!string.IsNullOrEmpty(hint) && _ctx.Economy.RuToEnItem.TryGetValue(hint, out var enHint))
+                    hint = enHint;
                 var offsets = Offsets.Load(_ctx.Config.OffsetsPath);
                 using var mem = new GameMemory(offsets);
-                var report = mem.DumpRitualOffsetsCandidateReport();
+                var report = mem.DumpRitualOffsetsCandidateReport(hint);
                 var outPath = Path.Combine(_ctx.Config.DataDir, "ritual_offsets_dump.txt");
                 File.WriteAllText(outPath, report, Encoding.UTF8);
-                return Task.FromResult<object?>(new { ok = true, path = outPath, lines = report.Split('\n').Length, message = "Дамп сохранён в data/ritual_offsets_dump.txt" });
+                return Task.FromResult<object?>(new { ok = true, path = outPath, lines = report.Split('\n').Length, message = $"Дамп сохранён ({(string.IsNullOrEmpty(hint) ? "общий" : $"по '{hint}'")}) → data/ritual_offsets_dump.txt" });
             }
             catch (Exception ex)
             {
@@ -297,8 +300,8 @@ public sealed class AltarScannerModule : ICompanionModule
                     {
                         try
                         {
-                            int vx = rect.Left + (int)(winW * 0.18), vy = rect.Top + (int)(winH * 0.06);
-                            int vw = (int)(winW * 0.36), vh = (int)(winH * 0.22); // Just top header 'Дары' — super fast!
+                            int vx = rect.Left + (int)(winW * 0.14), vy = rect.Top + (int)(winH * 0.04);
+                            int vw = (int)(winW * 0.44), vh = (int)(winH * 0.28); // Wider header zone for 16:9 & 21:9
                             using var hdrBmp = new Bitmap(vw, vh, PixelFormat.Format24bppRgb);
                             using (var g = Graphics.FromImage(hdrBmp)) g.CopyFromScreen(vx, vy, 0, 0, new Size(vw, vh));
                             var tmpHdr = Path.Combine(Path.GetTempPath(), "ec_altar_hdr.png");
@@ -308,6 +311,8 @@ public sealed class AltarScannerModule : ICompanionModule
                             screenVisible = !string.IsNullOrWhiteSpace(hdrTxt) &&
                                 (hdrTxt.Contains("Дары", StringComparison.OrdinalIgnoreCase) ||
                                  hdrTxt.Contains("дани", StringComparison.OrdinalIgnoreCase) ||
+                                 hdrTxt.Contains("Поднести", StringComparison.OrdinalIgnoreCase) ||
+                                 hdrTxt.Contains("Хозяину", StringComparison.OrdinalIgnoreCase) ||
                                  hdrTxt.Contains("Favours", StringComparison.OrdinalIgnoreCase) ||
                                  hdrTxt.Contains("Tribute", StringComparison.OrdinalIgnoreCase));
                         }

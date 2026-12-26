@@ -120,7 +120,7 @@ public sealed class GameMemory : IDisposable
         while (end + 1 < r && (b[end] != 0 || b[end + 1] != 0)) end += 2;
         return end > 0 ? Encoding.Unicode.GetString(b, 0, end) : "";
     }
-    public string DumpRitualOffsetsCandidateReport()
+    public string DumpRitualOffsetsCandidateReport(string? targetRewardHint = null)
     {
         Attach();
         var sb = new StringBuilder();
@@ -208,8 +208,17 @@ public sealed class GameMemory : IDisposable
         }
 
         // Deep 3-level pointer walk on key InGameState candidates to find exact Ritual UI / Metadata/Items chains
-        sb.AppendLine("\n--- Deep Walk (depth 3) for Metadata/Items/ & Ritual UI strings ---");
-        var deepNeedles = new[] { "Metadata/Items/", "Дары", "Поднести", "дани", "Ritual", "Favours", "Tribute" };
+        sb.AppendLine($"\n--- Deep Walk (depth 3) targetHint='{targetRewardHint ?? ""}' ---");
+        var deepNeedlesList = new List<string> { "Metadata/Items/", "Дары", "Поднести", "дани", "Ritual", "Favours", "Tribute" };
+        if (!string.IsNullOrWhiteSpace(targetRewardHint))
+        {
+            var raw = targetRewardHint.Trim();
+            deepNeedlesList.Insert(0, raw);
+            var compact = raw.Replace(" ", "").Replace("'", "").Replace("-", "");
+            if (compact.Length >= 4 && !compact.Equals(raw, StringComparison.OrdinalIgnoreCase))
+                deepNeedlesList.Insert(1, compact);
+        }
+        var deepNeedles = deepNeedlesList.ToArray();
         var visited = new HashSet<long>();
         int deepHits = 0;
 
