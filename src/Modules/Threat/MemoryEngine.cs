@@ -262,6 +262,57 @@ public sealed class GameMemory : IDisposable
         }
         sb.AppendLine($"Total deep hits: {deepHits}, visited nodes: {visited.Count}");
 
+        // Inspect EXACT Ritual node hit: IGS+0x5C0 -> vec(0xE0)[0..20] -> inspect every child & item!
+        long uiRoot = ReadPtrRaw(inGameState + 0x5C0);
+        if (IsHeapPtr(uiRoot))
+        {
+            long vecBeg = ReadPtrRaw(uiRoot + 0xE0);
+            long vecEnd = ReadPtrRaw(uiRoot + 0xE8);
+            long count = (vecEnd - vecBeg) / 8;
+            sb.AppendLine($"\n--- EXACT UI NODE: IGS+0x5C0=0x{uiRoot:X}, vec(0xE0) count={count} ---");
+            for (int i = 0; i < Math.Min(count, 25); i++)
+            {
+                long child = ReadPtrRaw(vecBeg + i * 8);
+                if (!IsHeapPtr(child)) continue;
+                var info = new List<string>();
+                // Dump visible-like byte flags near 0x100..0x180 & any strings/vectors
+                var cb = new byte[0x180];
+                if (!ReadProcessMemory(_handle, child, cb, cb.Length, out int cr)) continue;
+                for (int o = 0; o < cr - 8; o += 8)
+                {
+                    long sp = BitConverter.ToInt64(cb, o);
+                    if (!IsHeapPtr(sp)) continue;
+                    var st = ReadUtf16Raw(sp, 36);
+                    if (st.Length >= 2 && st.Length <= 36 && st.All(c => c >= 32 && c != 0xFFFD))
+                        info.Add($"s+0x{o:X}='{st}'");
+                    if (o == 0x28)
+                    {
+                        long inner = sp;
+                        for (int io = 0x80; io <= 0x140; io += 8)
+                        {
+                            long ip = ReadPtrRaw(inner + io);
+                            if (IsHeapPtr(ip))
+                            {
+                                var ist = ReadUtf16Raw(ip, 36);
+                                if (ist.Length >= 2 && ist.Length <= 36 && ist.All(c => c >= 32 && c != 0xFFFD))
+                                    info.Add($"in28+0x{io:X}='{ist}'");
+                            }
+                        }
+                    }
+                }
+                // Check for nested StdVector (item grid / children)
+                for (int vo = 0x18; vo < cr - 16; vo += 8)
+                {
+                    long b2 = BitConverter.ToInt64(cb, vo);
+                    long e2 = BitConverter.ToInt64(cb, vo + 8);
+                    long d2 = e2 - b2;
+                    if (IsHeapPtr(b2) && IsHeapPtr(e2) && d2 >= 8 && d2 <= 200 * 8 && d2 % 8 == 0)
+                        info.Add($"v+0x{vo:X}({d2 / 8})");
+                }
+                sb.AppendLine($"  [{i}] 0x{child:X}: {string.Join(" ", info.Take(10))}");
+            }
+        }
+
         return sb.ToString();
     }
 
