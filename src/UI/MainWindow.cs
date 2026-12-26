@@ -67,7 +67,9 @@ public sealed class MainWindow : Form, IUiPushChannel
     private bool _webReady;
     public bool AllowRealClose { get; set; }
 
-    public MainWindow(IpcRouter ipc, string appDir)
+    public event Action<int, int>? OnWindowResized;
+
+    public MainWindow(IpcRouter ipc, string appDir, int initialWidth = 1360, int initialHeight = 820)
     {
         _ipc = ipc;
         _wwwroot = Path.Combine(appDir, "wwwroot");
@@ -76,10 +78,16 @@ public sealed class MainWindow : Form, IUiPushChannel
         Text = "PoE 2 Exile Companion";
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterScreen;
-        Size = new Size(1220, 760);
-        MinimumSize = new Size(980, 620);
+        Size = new Size(Math.Max(1100, initialWidth), Math.Max(680, initialHeight));
+        MinimumSize = new Size(1060, 640);
         Padding = new Padding(5); // 5px resize grip frame around WebView2
         BackColor = ColorTranslator.FromHtml("#1B1F27");
+
+        ResizeEnd += (_, _) =>
+        {
+            if (WindowState == FormWindowState.Normal)
+                OnWindowResized?.Invoke(Width, Height);
+        };
 
         var icoPath = Path.Combine(appDir, "assets", "icons", "app.ico");
         if (File.Exists(icoPath)) Icon = new Icon(icoPath);

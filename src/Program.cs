@@ -30,10 +30,19 @@ internal static class Program
         var hotkeys = new HotkeyManager();
         var registry = new ModuleRegistry();
 
-        var mainWindow = new MainWindow(ipc, appDir);
+        var appearance = config.GetSection("appearance");
+        int winW = appearance["windowWidth"]?.GetValue<int>() ?? 1360;
+        int winH = appearance["windowHeight"]?.GetValue<int>() ?? 820;
+        var mainWindow = new MainWindow(ipc, appDir, winW, winH);
+        mainWindow.OnWindowResized += (w, h) =>
+        {
+            var appSec = config.GetSection("appearance");
+            appSec["windowWidth"] = w;
+            appSec["windowHeight"] = h;
+            config.Save();
+        };
         _ = mainWindow.Handle; // ensure UI STA handle exists immediately for BeginInvoke
         var hud = new HudOverlayForm(mainWindow);
-        var appearance = config.GetSection("appearance");
         var initialPopupSkin = appearance["popupSkin"]?.GetValue<string>() ?? "obsidian-brass";
         var initialHudTheme = appearance["hudTheme"]?.GetValue<string>() ?? "obsidian-brass";
         hud.ApplyThemeFromJson(Path.Combine(appDir, "wwwroot", "themes", initialHudTheme, "theme.json"));
