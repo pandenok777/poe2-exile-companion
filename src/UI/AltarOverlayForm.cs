@@ -61,9 +61,9 @@ public sealed class AltarOverlayForm : Form
     public void UpdateItems(IReadOnlyList<AltarOverlayItem> items, string status, bool show) => RunOnUi(() =>
     {
         _items.Clear();
-        _items.AddRange(items.Take(8));
+        _items.AddRange(items.Take(12));
         _status = status;
-        int neededH = Math.Clamp(62 + Math.Max(1, _items.Count) * 26, 92, 300);
+        int neededH = Math.Clamp(62 + Math.Max(1, _items.Count) * 24, 92, 370);
         if (Height != neededH) Height = neededH;
 
         if (show)
@@ -100,19 +100,20 @@ public sealed class AltarOverlayForm : Form
 
         if (_items.Count == 0)
         {
-            g.DrawString("Ценных наград не найдено", fRow, bMuted, 10, 50);
+            g.DrawString("Список наград пока пуст", fRow, bMuted, 10, 50);
             return;
         }
 
         int y = 48;
         foreach (var it in _items)
         {
-            string nm = it.Name.Length > 22 ? it.Name[..21] + "…" : it.Name;
+            string nm = it.Name.Length > 23 ? it.Name[..22] + "…" : it.Name;
             string pr = $"{it.PriceText} {it.CurrencyKey}";
-            g.DrawString(nm, fRow, bText, 10, y);
+            var priceBrush = it.Tag == "Топ" ? bGold : (it.Tag == "Продать" ? bOk : bMuted);
+            g.DrawString(nm, fRow, it.Tag == "Мелочь" ? bMuted : bText, 10, y);
             var sz = g.MeasureString(pr, fPrice);
-            g.DrawString(pr, fPrice, it.Tag == "Топ" ? bGold : bOk, Width - sz.Width - 10, y);
-            y += 24;
+            g.DrawString(pr, fPrice, priceBrush, Width - sz.Width - 10, y);
+            y += 22;
         }
     }
 }

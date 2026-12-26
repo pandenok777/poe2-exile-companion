@@ -317,7 +317,7 @@ public sealed class AltarScannerModule : ICompanionModule
                 return new List<AltarOverlayItem>();
             }
 
-            double minChaos = cfg["minChaosFilter"]?.GetValue<double>() ?? 1.0;
+            double minChaos = cfg["minChaosFilter"]?.GetValue<double>() ?? 0.0;
 
             var found = MatchItemsFromText(ocrText, minChaos);
             _lastMatches = found;
@@ -398,7 +398,7 @@ public sealed class AltarScannerModule : ICompanionModule
             }
 
             if (tributeText is not null)
-                return (true, true, new(), $"Память: Дары открыты · {tributeText}");
+                return (true, true, new(), $"Дары открыты · {tributeText}");
 
             return (true, false, new(), "Окно Дары закрыто");
         }
@@ -433,7 +433,7 @@ public sealed class AltarScannerModule : ICompanionModule
 
             string tag = it.PriceDivine >= 1.0 ? "Топ" : (it.PriceChaos >= 5.0 ? "Продать" : "Мелочь");
             results.Add(new AltarOverlayItem(it.Name, priceText, curKey, Math.Round(it.PriceDivine, 3), tag));
-            if (results.Count >= 10) break;
+            if (results.Count >= 12) break;
         }
         return results.OrderByDescending(r => r.PriceDiv).ToList();
     }
