@@ -399,12 +399,30 @@
         ['beam_green', 'Луч: Зелёный'],
         ['beam_pink', 'Луч: Розовый']
       ];
+      const rgba2 = (a) => `rgba(${a[0]},${a[1]},${a[2]},${(a[3] ?? 255) / 255})`;
+      const beamHex = { beam_gold: '#F59E0B', beam_red: '#EF4444', beam_cyan: '#22D3EE', beam_green: '#34D399', beam_pink: '#F472B6' };
+      // Precompute duplicate maps across ALL visible rows in the matrix
+      const lookUsers = {}, sndUsers = {};
+      Object.entries(mat).forEach(([cid, cat]) => tierLabels.forEach(([tk, tLbl]) => {
+        const row = cat[tk];
+        if (!row || !row.show) return;
+        const lbl = `${cat.name} (${tLbl})`;
+        const lk = `${row.styleTier}|${row.displayMode || 'normal'}`;
+        (lookUsers[lk] ||= []).push(lbl);
+        if (row.soundFile) (sndUsers[row.soundFile] ||= []).push(lbl);
+      }));
+      const makeChip = (stKey, dmKey) => {
+        const stObj = state.workingStyle.tiers[stKey] || state.workingStyle.tiers['A'];
+        const bCol = beamHex[dmKey];
+        const sz = dmKey === 'big' ? '12px' : dmKey === 'compact' ? '9px' : '10.5px';
+        return `<span style="display:inline-flex;align-items:center;gap:3px;padding:1px 6px;border-radius:3px;border:1px solid ${rgba2(stObj.border)};background:${rgba2(stObj.bg)};color:${rgba2(stObj.text)};font-size:${sz};font-weight:700;white-space:nowrap">${bCol ? `<span style="width:6px;height:6px;border-radius:50%;background:${bCol};display:inline-block"></span>` : ''}${stKey}</span>`;
+      };
       leftBody = `
         <div class="card">
           <div class="card-title">
             <span>Категории лута (14 × 3 тира · автосохранение)</span>
             <div class="row">
-              <button class="btn" id="btn-mx-rand-all" style="padding:4px 8px;font-size:11.5px">🎲 Рандом</button>
+              <button class="btn" id="btn-mx-rand-all" style="padding:4px 8px;font-size:11.5px" title="Зарандомить стиль, вид и звук без повторов">🎲 Рандом (вид+звук)</button>
               <button class="btn" id="btn-check-cov" style="padding:4px 8px;font-size:11.5px">Покрытие базы</button>
               <button class="btn btn-primary" id="btn-save-matrix" style="padding:4px 10px;font-size:11.5px">Сохранить</button>
             </div>
@@ -416,25 +434,39 @@
           <div id="cov-result" class="screen-sub" style="margin-bottom:8px"></div>
           <div style="max-height:420px;overflow-y:auto;padding-right:4px">
             <table class="tbl" style="font-size:11.5px">
-              <thead><tr><th>Категория</th><th>Тир</th><th>Показ</th><th>От</th><th>Стиль</th><th>Вид лута</th><th>Звук (кастом)</th></tr></thead>
+              <thead><tr><th>Категория</th><th>Тир</th><th>Показ</th><th>От</th><th>Стиль</th><th>Вид и превью</th><th>Звук (кастом)</th></tr></thead>
               <tbody>
                 ${Object.entries(mat).map(([cid, cat]) => tierLabels.map(([tk, tLbl], idx) => {
                   const row = cat[tk] || { show: true, minValue: 0, styleTier: 'B', displayMode: 'normal', soundFile: '' };
+                  const meLbl = `${cat.name} (${tLbl})`;
+                  const lk = `${row.styleTier}|${row.displayMode || 'normal'}`;
+                  const dupLook = row.show ? (lookUsers[lk] || []).filter(x => x !== meLbl) : [];
+                  const dupSnd = (row.show && row.soundFile) ? (sndUsers[row.soundFile] || []).filter(x => x !== meLbl) : [];
+                  const dupTip = [
+                    dupLook.length ? `Такой же вид у: ${dupLook.join(', ')}` : '',
+                    dupSnd.length ? `Такой же звук у: ${dupSnd.join(', ')}` : ''
+                  ].filter(Boolean).join('\n');
+                  const warnBadge = dupTip ? `<span title="${dupTip.replace(/"/g, '&quot;')}" style="color:#F59E0B;font-weight:700;cursor:help;margin-left:2px">(!)</span>` : '';
                   return `<tr data-mc="${cid}" data-mt="${tk}">
                     ${idx === 0 ? `<td rowspan="3" style="vertical-align:top;padding-top:8px"><b>${cat.name}</b><div class="screen-sub">${cat.unit || ''}</div></td>` : ''}
-                    <td><span class="pc-tier">${tLbl}</span></td>
+                    <td><span class="pc-tier">${tLbl}</span>${warnBadge}</td>
                     <td style="text-align:center"><input type="checkbox" class="mx-show" ${row.show ? 'checked' : ''}/></td>
-                    <td><input class="input mono mx-min" type="number" style="width:54px;padding:2px 4px" value="${row.minValue ?? 0}"/></td>
+                    <td><input class="input mono mx-min" type="number" style="width:52px;padding:2px 4px" value="${row.minValue ?? 0}"/></td>
                     <td><select class="select mx-style" style="padding:2px 3px;font-size:11px">${styleTiers.map(st => `<option value="${st}" ${row.styleTier === st ? 'selected' : ''}>${st}</option>`).join('')}</select></td>
-                    <td><select class="select mx-display" style="padding:2px 3px;font-size:11px;max-width:110px">${displayModes.map(([dm, dLbl]) => `<option value="${dm}" ${(row.displayMode || 'normal') === dm ? 'selected' : ''}>${dLbl}</option>`).join('')}</select></td>
                     <td>
-                      <div class="row" style="gap:3px">
-                        <select class="select mx-snd" style="max-width:135px;padding:2px 3px;font-size:11px">
+                      <div class="row" style="gap:4px;flex-wrap:nowrap">
+                        ${makeChip(row.styleTier, row.displayMode || 'normal')}
+                        <select class="select mx-display" style="padding:2px 3px;font-size:11px;max-width:98px">${displayModes.map(([dm, dLbl]) => `<option value="${dm}" ${(row.displayMode || 'normal') === dm ? 'selected' : ''}>${dLbl}</option>`).join('')}</select>
+                      </div>
+                    </td>
+                    <td>
+                      <div class="row" style="gap:3px;flex-wrap:nowrap">
+                        <select class="select mx-snd" style="max-width:128px;padding:2px 3px;font-size:11px">
                           <option value="">По теме</option>
                           ${allSounds.map(s => `<option value="${s.file}" ${row.soundFile === s.file ? 'selected' : ''}>${s.label}</option>`).join('')}
                         </select>
                         <button class="btn btn-icon mx-play" style="width:22px;height:22px" title="Прослушать">▶</button>
-                        <button class="btn btn-icon mx-rand-row" style="width:22px;height:22px" title="Рандом строки">🎲</button>
+                        <button class="btn btn-icon mx-rand-row" style="width:22px;height:22px" title="Рандом вида и звука">🎲</button>
                       </div>
                     </td>
                   </tr>`;
@@ -644,7 +676,7 @@
       if (showToast) toast('Матрица 14×3 сохранена! Нажмите «Собрать и установить в PoE 2».');
     };
     host.querySelectorAll('tr[data-mc] input, tr[data-mc] select').forEach(el => {
-      el.onchange = () => collectAndSaveMatrix(false);
+      el.onchange = async () => { await collectAndSaveMatrix(false); renderAutoFilter(host); };
     });
     const saveMxBtn = document.getElementById('btn-save-matrix');
     if (saveMxBtn) saveMxBtn.onclick = () => collectAndSaveMatrix(true);
@@ -652,26 +684,49 @@
     const mxPoolSounds = themesList.flatMap(t => t.sounds || []).map(s => s.file);
     const mxDisplayKeys = ['normal', 'compact', 'big', 'beam_gold', 'beam_red', 'beam_cyan', 'beam_green', 'beam_pink'];
     const mxStyleKeys = ['S+', 'S', 'A', 'B', 'C'];
-    const randomizeRow = (tr) => {
-      tr.querySelector('.mx-style').value = mxStyleKeys[Math.floor(Math.random() * mxStyleKeys.length)];
-      const disp = tr.querySelector('.mx-display');
-      if (disp) disp.value = mxDisplayKeys[Math.floor(Math.random() * mxDisplayKeys.length)];
-      if (mxPoolSounds.length > 0) tr.querySelector('.mx-snd').value = mxPoolSounds[Math.floor(Math.random() * mxPoolSounds.length)];
+    const randomizeRow = (tr, usedLook, usedSnd) => {
+      let pickedLook = '';
+      for (let i = 0; i < 30; i++) {
+        const st = mxStyleKeys[Math.floor(Math.random() * mxStyleKeys.length)];
+        const dm = mxDisplayKeys[Math.floor(Math.random() * mxDisplayKeys.length)];
+        const lk = `${st}|${dm}`;
+        if (!usedLook || !usedLook.has(lk) || i === 29) {
+          tr.querySelector('.mx-style').value = st;
+          const disp = tr.querySelector('.mx-display');
+          if (disp) disp.value = dm;
+          pickedLook = lk;
+          break;
+        }
+      }
+      if (usedLook && pickedLook) usedLook.add(pickedLook);
+      if (mxPoolSounds.length > 0) {
+        for (let i = 0; i < 30; i++) {
+          const sf = mxPoolSounds[Math.floor(Math.random() * mxPoolSounds.length)];
+          if (!usedSnd || !usedSnd.has(sf) || i === 29) {
+            tr.querySelector('.mx-snd').value = sf;
+            if (usedSnd) usedSnd.add(sf);
+            break;
+          }
+        }
+      }
     };
     host.querySelectorAll('.mx-rand-row').forEach(btn => {
       btn.onclick = async () => {
         const tr = btn.closest('tr');
-        randomizeRow(tr);
+        randomizeRow(tr, null, null);
         await collectAndSaveMatrix(false);
         const f = tr.querySelector('.mx-snd').value;
         if (f) playSoundFile(f, tr.dataset.mc + ' / ' + tr.dataset.mt, cfg.soundVolume ?? 220);
+        renderAutoFilter(host);
       };
     });
     const randAllBtn = document.getElementById('btn-mx-rand-all');
     if (randAllBtn) randAllBtn.onclick = async () => {
-      host.querySelectorAll('tr[data-mc]').forEach(randomizeRow);
+      const usedLook = new Set(), usedSnd = new Set();
+      host.querySelectorAll('tr[data-mc]').forEach(tr => randomizeRow(tr, usedLook, usedSnd));
       await collectAndSaveMatrix(false);
-      toast('Все строки матрицы перемешаны и сохранены!');
+      toast('Вид и звуки матрицы перемешаны (минимум повторов)!');
+      renderAutoFilter(host);
     };
     host.querySelectorAll('.mx-play').forEach(btn => {
       btn.onclick = () => {
