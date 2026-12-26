@@ -398,7 +398,63 @@ public sealed class AltarScannerModule : ICompanionModule
             }
 
             if (tributeText is not null)
-                return (true, true, new(), $"Дары открыты · {tributeText}");
+            {
+                // Extract live item metadata / 2D icon names from the open Ritual UI root (IGS+0x5C0)
+                var extracted = new List<AltarOverlayItem>();
+                var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var visited = new HashSet<long>();
+
+                void ScanForItems(long node, int depth)
+                {
+                    if (depth > 3 || extracted.Count >= 16 || node <= 0x10000000000 || node >= 0x7FFFFFFFFFFF || !visited.Add(node)) return;
+                    var nb = new byte[0x160];
+                    if (!mem.ReadBytesRaw(node, nb, out int nr) || nr < 0x50) return;
+
+                    for (int o = 0; o < nr - 8; o += 8)
+                    {
+                        long p = BitConverter.ToInt64(nb, o);
+                        if (p <= 0x10000000000 || p >= 0x7FFFFFFFFFFF) continue;
+
+                        if (o == 0x140 || o == 0xB8 || o == 0x138)
+                        {
+                            var st = mem.ReadUtf16Raw(p, 72);
+                            if (st.Length >= 8 && (st.Contains("Metadata/Items/", StringComparison.OrdinalIgnoreCase) || st.Contains("Art/2DItems/", StringComparison.OrdinalIgnoreCase)))
+                            {
+                                var cleanKey = ExtractItemNameFromPath(st);
+                                if (!string.IsNullOrEmpty(cleanKey) && seenKeys.Add(cleanKey))
+                                {
+                                    var matched = MatchByCleanName(cleanKey);
+                                    if (matched is not null) extracted.Add(matched);
+                                }
+                                continue;
+                            }
+                        }
+
+                        if (depth < 2 && o >= 0x18 && o + 8 < nr - 8)
+                        {
+                            long e = BitConverter.ToInt64(nb, o + 8);
+                            long diff = e - p;
+                            if (e > 0x10000000000 && e < 0x7FFFFFFFFFFF && diff >= 8 && diff <= 40 * 8 && diff % 8 == 0)
+                            {
+                                int cnt = (int)(diff / 8);
+                                for (int j = 0; j < Math.Min(cnt, 20); j++)
+                                {
+                                    long el = mem.ReadPtrRaw(p + j * 8);
+                                    ScanForItems(el, depth + 1);
+                                }
+                                continue;
+                            }
+                        }
+                    }
+                }
+
+                // Scan ONLY the open Ritual panel vector elements so we don't mix unrelated UI
+                for (int i = 0; i < Math.Min(count, 40); i++)
+                    ScanForItems(mem.ReadPtrRaw(vecBeg + i * 8), 0);
+
+                var sorted = extracted.OrderByDescending(x => x.PriceDiv).Take(12).ToList();
+                return (true, true, sorted, $"Дары · {tributeText} · {sorted.Count} поз.");
+            }
 
             return (true, false, new(), "Окно Дары закрыто");
         }
@@ -406,6 +462,37 @@ public sealed class AltarScannerModule : ICompanionModule
         {
             return (false, false, new(), ex.Message);
         }
+    }
+
+    private static string ExtractItemNameFromPath(string path)
+    {
+        var s = path.Split('|', 2)[0].Replace('\\', '/');
+        var file = s.Split('/').LastOrDefault() ?? "";
+        if (file.EndsWith(".dds", StringComparison.OrdinalIgnoreCase)) file = file[..^4];
+        // Split CamelCase: "RubyRing" -> "Ruby Ring", "FeatheredTiara" -> "Feathered Tiara"
+        var spaced = System.Text.RegularExpressions.Regex.Replace(file, @"(?<!^)([A-Z])", " $1").Trim();
+        return spaced;
+    }
+
+    private AltarOverlayItem? MatchByCleanName(string spacedName)
+    {
+        var eco = _ctx.Economy.Current;
+        // Exact match first, then best unique/base MAX price
+        var hits = eco.Items.Where(i =>
+            i.Name.Equals(spacedName, StringComparison.OrdinalIgnoreCase) ||
+            i.BaseType.Equals(spacedName, StringComparison.OrdinalIgnoreCase)).ToList();
+
+        if (hits.Count == 0)
+            return new AltarOverlayItem(spacedName, "—", "", 0, "Мелочь");
+
+        var top = hits.OrderByDescending(x => x.PriceDivine).First();
+        string priceText, curKey;
+        if (top.PriceDivine >= 0.95) { priceText = $"{top.PriceDivine:0.##}"; curKey = "div"; }
+        else if (top.PriceChaos >= 1.0) { priceText = $"{top.PriceChaos:0.#}"; curKey = "c"; }
+        else { priceText = $"{Math.Max(1, Math.Round(top.PriceDivine * Math.Max(1, eco.DivineToExalted))):0}"; curKey = "ex"; }
+
+        string tag = top.PriceDivine >= 1.0 ? "Топ" : (top.PriceChaos >= 5.0 ? "Продать" : "Мелочь");
+        return new AltarOverlayItem(top.Name, priceText, curKey, Math.Round(top.PriceDivine, 3), tag);
     }
 
     private List<AltarOverlayItem> MatchItemsFromText(string ocrText, double minChaos)
