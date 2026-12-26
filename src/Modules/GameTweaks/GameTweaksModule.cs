@@ -85,21 +85,21 @@ public sealed class GameTweaksModule : ICompanionModule
             if (!File.Exists(bak)) File.Copy(ini, bak, overwrite: true);
 
             var cfg = _ctx.Config.GetModuleSection(Id);
-            bool fpsBoost = cfg["fpsBoostIni"]?.GetValue<bool>() ?? true;
             var lines = File.ReadAllLines(ini).ToList();
-            if (fpsBoost)
-            {
-                SetIniValue(lines, "DISPLAY", "vsync", "false");
-                SetIniValue(lines, "DISPLAY", "shadow_type", "Low");
-                SetIniValue(lines, "DISPLAY", "global_illumination_detail", "Off");
-                SetIniValue(lines, "DISPLAY", "bloom_strength", "0.00");
-                SetIniValue(lines, "DISPLAY", "dynamic_resolution_fps", "60");
-            }
+            var applied = new List<string>();
+            if (cfg["optVsync"]?.GetValue<bool>() ?? true) { SetIniValue(lines, "DISPLAY", "vsync", "false"); applied.Add("VSync Off"); }
+            if (cfg["optShadows"]?.GetValue<bool>() ?? true) { SetIniValue(lines, "DISPLAY", "shadow_type", "Low"); applied.Add("Тени Low"); }
+            if (cfg["optGi"]?.GetValue<bool>() ?? true) { SetIniValue(lines, "DISPLAY", "global_illumination_detail", "Off"); applied.Add("GI Off"); }
+            if (cfg["optBloom"]?.GetValue<bool>() ?? true) { SetIniValue(lines, "DISPLAY", "bloom_strength", "0.00"); applied.Add("Bloom 0"); }
+            if (cfg["optDynRes"]?.GetValue<bool>() ?? true) { SetIniValue(lines, "DISPLAY", "dynamic_resolution_fps", "60"); applied.Add("DynRes 60"); }
+            if (cfg["optWater"]?.GetValue<bool>() ?? false) { SetIniValue(lines, "DISPLAY", "water_detail", "Low"); applied.Add("Вода Low"); }
+            if (cfg["optLights"]?.GetValue<bool>() ?? false) { SetIniValue(lines, "DISPLAY", "lights_detail", "Low"); applied.Add("Свет Low"); }
             File.WriteAllLines(ini, lines);
 
             cfg["lastAppliedAt"] = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
             _ctx.Config.Save();
-            return Task.FromResult<object?>(new { ok = true, message = "FPS-пресет применён к poe2_production_Config.ini (бэкап сохранён)." });
+            var summary = applied.Count > 0 ? string.Join(", ", applied) : "ничего не выбрано";
+            return Task.FromResult<object?>(new { ok = true, message = $"Применено: {summary} (бэкап сохранён)." });
         });
 
         ipc.Register("gametweaks.restoreBackup", (_, _) =>

@@ -1009,12 +1009,18 @@
             <label>Файл конфига</label>
             <input class="input mono" readonly value="${d.iniPath || ''}" style="opacity:0.75"/>
           </div>
-          <label class="row" style="margin-top:10px;gap:8px;cursor:pointer">
-            <input type="checkbox" id="gt-fps" ${c.fpsBoostIni !== false ? 'checked' : ''}/>
-            <span>Применять FPS-пресет (тени Low, GI Off, Bloom 0, VSync Off, Dynamic Res 60)</span>
-          </label>
+          <div class="field-label" style="margin-top:10px;font-size:12px;color:var(--muted)">Выберите, что именно оптимизировать в ini:</div>
+          <div class="grid-2" style="margin-top:6px;gap:6px">
+            <label class="row" style="gap:7px;cursor:pointer"><input type="checkbox" id="gt-vsync" ${c.optVsync !== false ? 'checked' : ''}/><span>Отключить VSync</span></label>
+            <label class="row" style="gap:7px;cursor:pointer"><input type="checkbox" id="gt-shadows" ${c.optShadows !== false ? 'checked' : ''}/><span>Тени → Low</span></label>
+            <label class="row" style="gap:7px;cursor:pointer"><input type="checkbox" id="gt-gi" ${c.optGi !== false ? 'checked' : ''}/><span>Отключить GI (освещение)</span></label>
+            <label class="row" style="gap:7px;cursor:pointer"><input type="checkbox" id="gt-bloom" ${c.optBloom !== false ? 'checked' : ''}/><span>Убрать Bloom (свечение)</span></label>
+            <label class="row" style="gap:7px;cursor:pointer"><input type="checkbox" id="gt-dynres" ${c.optDynRes !== false ? 'checked' : ''}/><span>Dynamic Res → 60 FPS</span></label>
+            <label class="row" style="gap:7px;cursor:pointer"><input type="checkbox" id="gt-water" ${c.optWater ? 'checked' : ''}/><span>Детализация воды → Low</span></label>
+            <label class="row" style="gap:7px;cursor:pointer"><input type="checkbox" id="gt-lights" ${c.optLights ? 'checked' : ''}/><span>Освещение → Low</span></label>
+          </div>
           <div class="row" style="margin-top:12px">
-            <button class="btn btn-primary" id="gt-apply">Применить FPS-пресет</button>
+            <button class="btn btn-primary" id="gt-apply">Применить выбранное</button>
             <button class="btn" id="gt-restore" ${d.hasBackup ? '' : 'disabled'}>Восстановить оригинал</button>
           </div>
           ${c.lastAppliedAt ? `<div class="screen-sub" style="margin-top:8px">Последнее применение: ${c.lastAppliedAt}</div>` : ''}
@@ -1037,9 +1043,21 @@
       if (r.found) { document.getElementById('gt-dir').value = r.path; toast('Папка PoE 2 найдена!'); }
       else toast('Папка игры не найдена автоматически — укажите вручную');
     };
-    document.getElementById('gt-fps').onchange = (e) => ipc.call('gametweaks.saveConfig', { fpsBoostIni: e.target.checked });
+    const readGtOpts = () => ({
+      poe2GameDir: document.getElementById('gt-dir').value,
+      optVsync: document.getElementById('gt-vsync').checked,
+      optShadows: document.getElementById('gt-shadows').checked,
+      optGi: document.getElementById('gt-gi').checked,
+      optBloom: document.getElementById('gt-bloom').checked,
+      optDynRes: document.getElementById('gt-dynres').checked,
+      optWater: document.getElementById('gt-water').checked,
+      optLights: document.getElementById('gt-lights').checked
+    });
+    ['gt-vsync','gt-shadows','gt-gi','gt-bloom','gt-dynres','gt-water','gt-lights'].forEach(id => {
+      document.getElementById(id).onchange = () => ipc.call('gametweaks.saveConfig', readGtOpts());
+    });
     document.getElementById('gt-apply').onclick = async () => {
-      await ipc.call('gametweaks.saveConfig', { poe2GameDir: document.getElementById('gt-dir').value, fpsBoostIni: document.getElementById('gt-fps').checked });
+      await ipc.call('gametweaks.saveConfig', readGtOpts());
       const r = await ipc.call('gametweaks.applyIniPreset');
       toast(r.message);
       renderGameTweaks(host);
