@@ -1009,15 +1009,15 @@
             <label>Файл конфига</label>
             <input class="input mono" readonly value="${d.iniPath || ''}" style="opacity:0.75"/>
           </div>
-          <div class="field-label" style="margin-top:10px;font-size:12px;color:var(--muted)">Выберите, что именно оптимизировать в ini:</div>
+          <div class="field-label" style="margin-top:10px;font-size:12px;color:var(--muted)">Выберите, что именно оптимизировать в ini (наведите на <b>(i)</b> для описания):</div>
           <div class="grid-2" style="margin-top:6px;gap:6px">
-            <label class="row" style="gap:7px;cursor:pointer"><input type="checkbox" id="gt-vsync" ${c.optVsync !== false ? 'checked' : ''}/><span>Отключить VSync</span></label>
-            <label class="row" style="gap:7px;cursor:pointer"><input type="checkbox" id="gt-shadows" ${c.optShadows !== false ? 'checked' : ''}/><span>Тени → Low</span></label>
-            <label class="row" style="gap:7px;cursor:pointer"><input type="checkbox" id="gt-gi" ${c.optGi !== false ? 'checked' : ''}/><span>Отключить GI (освещение)</span></label>
-            <label class="row" style="gap:7px;cursor:pointer"><input type="checkbox" id="gt-bloom" ${c.optBloom !== false ? 'checked' : ''}/><span>Убрать Bloom (свечение)</span></label>
-            <label class="row" style="gap:7px;cursor:pointer"><input type="checkbox" id="gt-dynres" ${c.optDynRes !== false ? 'checked' : ''}/><span>Dynamic Res → 60 FPS</span></label>
-            <label class="row" style="gap:7px;cursor:pointer"><input type="checkbox" id="gt-water" ${c.optWater ? 'checked' : ''}/><span>Детализация воды → Low</span></label>
-            <label class="row" style="gap:7px;cursor:pointer"><input type="checkbox" id="gt-lights" ${c.optLights ? 'checked' : ''}/><span>Освещение → Low</span></label>
+            <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-vsync" ${c.optVsync !== false ? 'checked' : ''}/><span>Отключить VSync</span><span title="Убирает привязку FPS к герцовке монитора и задержку ввода (input lag)." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
+            <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-shadows" ${c.optShadows !== false ? 'checked' : ''}/><span>Тени → Low</span><span title="Упрощает тени от монстров и стен — заметный прирост FPS в бою с минимальной потерей читаемости." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
+            <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-gi" ${c.optGi !== false ? 'checked' : ''}/><span>Отключить GI</span><span title="Global Illumination (глобальное освещение/отражения света). Один из самых тяжёлых эффектов для видеокарты." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
+            <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-bloom" ${c.optBloom !== false ? 'checked' : ''}/><span>Убрать Bloom</span><span title="Убирает яркое размытое свечение от заклинаний и взрывов — меньше слепит глаза и чуть выше FPS." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
+            <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-dynres" ${c.optDynRes !== false ? 'checked' : ''}/><span>Dynamic Res → 60</span><span title="Динамически снижает разрешение только в тяжёлых замесах, чтобы FPS не падал ниже 60." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
+            <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-water" ${c.optWater ? 'checked' : ''}/><span>Вода → Low</span><span title="Упрощает отражения и волны на воде — небольшой прирост FPS на локациях с водой." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
+            <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-lights" ${c.optLights ? 'checked' : ''}/><span>Свет → Low</span><span title="Уменьшает число динамических источников света от скиллов и факелов — помогает на больших паках мобов." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
           </div>
           <div class="row" style="margin-top:12px">
             <button class="btn btn-primary" id="gt-apply">Применить выбранное</button>
@@ -1028,20 +1028,21 @@
 
         <div class="card">
           <div class="card-title">Патчи клиента GGPK (через GgpXeditUI)</div>
-          <div class="screen-sub" style="margin-bottom:8px">Прямые правки <code>Bundles2 / Content.ggpk</code> выполняются отдельным движком <b>GgpXeditUI.exe</b> (с <code>oo2core.dll</code> и правилами <code>rules/*.txt</code> из Ассистента ПОЕ кинтаро).</div>
+          <div class="screen-sub" style="margin-bottom:8px">Прямые правки файлов игры выполняются через <b>GgpXeditUI.exe</b>. Наведите на <b>(i)</b>, чтобы понять эффект каждого патча:</div>
           <div class="grid-2" style="gap:6px;margin-bottom:10px">
-            <label class="row" style="gap:7px;cursor:pointer"><input type="checkbox" id="gt-fog" ${c.ggpxFog ? 'checked' : ''}/><span>Открыть туман войны (частично)</span></label>
-            <label class="row" style="gap:7px;cursor:pointer"><input type="checkbox" id="gt-mhp" ${c.ggpxMonsterHp ? 'checked' : ''}/><span>Всегда показывать HP монстров</span></label>
-            <label class="row" style="gap:7px;cursor:pointer"><input type="checkbox" id="gt-del" ${c.ggpxDelirium ? 'checked' : ''}/><span>Убрать туман Делириума</span></label>
-            <label class="row" style="gap:7px;cursor:pointer"><input type="checkbox" id="gt-dark" ${c.ggpxNullDarkness ? 'checked' : ''}/><span>nulldarkness (убрать темноту)</span></label>
-            <label class="row" style="gap:7px;cursor:pointer"><input type="checkbox" id="gt-part" ${c.ggpxNullParticles ? 'checked' : ''}/><span>nullaoparticles (частицы)</span></label>
-            <label class="row" style="gap:7px;cursor:pointer"><input type="checkbox" id="gt-env" ${c.ggpxNullEnv ? 'checked' : ''}/><span>nullenvironment (окружение)</span></label>
+            <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-fog" ${c.ggpxFog ? 'checked' : ''}/><span>Туман войны</span><span title="Делает карту прозрачнее: видно геометрию локации заранее, но сохраняется отличие, где вы уже были." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
+            <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-mhp" ${c.ggpxMonsterHp ? 'checked' : ''}/><span>HP монстров</span><span title="Всегда показывает полоски здоровья над всеми врагами, даже если вы ещё не нанесли им урон." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
+            <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-del" ${c.ggpxDelirium ? 'checked' : ''}/><span>Без Делириума</span><span title="Убирает серый туман и дымку Делириума — резко повышает видимость механик и FPS на сочных картах." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
+            <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-dark" ${c.ggpxNullDarkness ? 'checked' : ''}/><span>nulldarkness</span><span title="Убирает эффекты затемнения и виньетку на тёмных картах и в подземельях — всё становится светлее." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
+            <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-part" ${c.ggpxNullParticles ? 'checked' : ''}/><span>nullaoparticles</span><span title="Отключает фоновые частицы (пыль, искры, дым, мелкий мусор в воздухе) — снижает нагрузку на видеокарту." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
+            <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-env" ${c.ggpxNullEnv ? 'checked' : ''}/><span>nullenvironment</span><span title="Убирает декоративные эффекты окружения (дождь, туман, трава/листва, блики) — сильный буст FPS, но проще картинка." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
           </div>
-          <div class="row" style="gap:8px;align-items:center">
+          <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
             <button class="btn btn-primary" id="gt-launch-ggpx" ${d.ggpxFound ? '' : 'disabled'}>Запустить GgpXeditUI</button>
-            <span class="status-pill"><span class="dot ${d.ggpxFound ? 'ok' : 'warn'}"></span>${d.ggpxFound ? 'GgpXeditUI найден на ПК' : 'GgpXeditUI не найден'}</span>
+            <button class="btn" id="gt-restore-ggpx" ${d.ggpxBackupCount > 0 ? '' : 'disabled'}>Восстановить (бэкапы: ${d.ggpxBackupCount || 0})</button>
+            <span class="status-pill"><span class="dot ${d.ggpxFound ? 'ok' : 'warn'}"></span>${d.ggpxFound ? 'GgpXeditUI найден' : 'GgpXeditUI не найден'}</span>
           </div>
-          <div class="screen-sub" style="margin-top:8px">Важно: сам ExileCompanion не переписывает многогигабайтный <code>Content.ggpk</code> вслепую — отмеченные пункты сохраняются как ваш чеклист, а сам патч безопасно применяется через <b>GgpXeditUI</b> (при закрытой PoE 2).</div>
+          <div class="screen-sub" style="margin-top:8px">Важно: правки GGPK и их откат выполняются при <b>закрытой PoE 2</b> (в Steam также можно восстановить оригинал через «Проверить целостность файлов игры»).</div>
         </div>
       </div>
     `;
@@ -1075,6 +1076,11 @@
     if (lgBtn) lgBtn.onclick = async () => {
       await ipc.call('gametweaks.saveConfig', readGtOpts());
       const r = await ipc.call('gametweaks.launchGgpx');
+      toast(r.message);
+    };
+    const rgBtn = document.getElementById('gt-restore-ggpx');
+    if (rgBtn) rgBtn.onclick = async () => {
+      const r = await ipc.call('gametweaks.openGgpxBackup');
       toast(r.message);
     };
     document.getElementById('gt-apply').onclick = async () => {

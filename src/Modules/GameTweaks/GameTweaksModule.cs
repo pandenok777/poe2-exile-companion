@@ -46,6 +46,8 @@ public sealed class GameTweaksModule : ICompanionModule
             bool hasBackup = Directory.Exists(_backupDir) && Directory.GetFiles(_backupDir, "*", SearchOption.AllDirectories).Length > 0;
             bool gameRunning = IsGameRunning();
             var ggpxPath = FindGgpxEditor();
+            var ggpxBackupDir = FindGgpxBackupDir();
+            int ggpxBackupCount = !string.IsNullOrEmpty(ggpxBackupDir) ? Directory.GetDirectories(ggpxBackupDir).Length : 0;
             return Task.FromResult<object?>(new
             {
                 config = cfg.DeepClone(),
@@ -54,8 +56,18 @@ public sealed class GameTweaksModule : ICompanionModule
                 gameRunning,
                 iniPath = GetProductionIniPath(),
                 ggpxFound = !string.IsNullOrEmpty(ggpxPath),
-                ggpxPath = ggpxPath ?? ""
+                ggpxPath = ggpxPath ?? "",
+                ggpxBackupCount
             });
+        });
+
+        ipc.Register("gametweaks.openGgpxBackup", (_, _) =>
+        {
+            var dir = FindGgpxBackupDir();
+            if (string.IsNullOrEmpty(dir))
+                return Task.FromResult<object?>(new { ok = false, message = "Папка бэкапов GgpXeditUI не найдена." });
+            Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true });
+            return Task.FromResult<object?>(new { ok = true, message = "Открыта папка бэкапов GGPK. Оригиналы восстанавливаются через GgpXeditUI (при закрытой PoE 2)." });
         });
 
         ipc.Register("gametweaks.launchGgpx", (_, _) =>
@@ -146,6 +158,17 @@ public sealed class GameTweaksModule : ICompanionModule
     private static bool IsGameRunning() =>
         Process.GetProcessesByName("PathOfExileSteam").Length > 0 ||
         Process.GetProcessesByName("PathOfExile").Length > 0;
+
+    private static string? FindGgpxBackupDir()
+    {
+        var userDocs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        var candidates = new[]
+        {
+            Path.Combine(userDocs, "Ассистент ПОЕ кинтаро", "backup"),
+            @"C:\Users\Dmitry\Documents\Ассистент ПОЕ кинтаро\backup"
+        };
+        return candidates.FirstOrDefault(Directory.Exists);
+    }
 
     private static string? FindGgpxEditor()
     {
