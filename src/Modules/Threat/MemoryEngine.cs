@@ -46,6 +46,11 @@ public sealed class Offsets
     public int Targetable_IsTargetable { get; set; } = 105;
     public int Targetable_HiddenFromPlayer { get; set; } = 115;
 
+    // Optional Altar / Ritual UI offsets (0 = not yet calibrated for current patch -> auto-fallback to OCR)
+    public int Ritual_UiStateOffset { get; set; } = 0;
+    public int Ritual_WindowIsVisible { get; set; } = 0;
+    public int Ritual_ItemsVectorOffset { get; set; } = 0;
+
     public static Offsets Load(string path)
     {
         if (!File.Exists(path)) return new Offsets();

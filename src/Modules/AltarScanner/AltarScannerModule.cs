@@ -40,6 +40,13 @@ public sealed class AltarScannerModule : ICompanionModule
     private byte[]? _lastHash;
     private int _scanBusy;
     private bool _pinnedPreview;
+    private string _activeEngineStatus = "Ожидание...";
+
+    private static readonly string[] AltarHeaderKeywords =
+    {
+        "ритуал", "подношени", "отложить", "переброс", "осталось дани", "алтарь ритуала",
+        "ritual", "favours", "tribute", "defer", "reroll", "ritual altar"
+    };
 
     public void AttachOverlay(AltarOverlayForm overlay)
     {
@@ -68,6 +75,7 @@ public sealed class AltarScannerModule : ICompanionModule
             config = _ctx.Config.GetModuleSection(Id).DeepClone(),
             history = _history.Take(30).ToList(),
             lastMatches = _lastMatches,
+            activeEngineStatus = _activeEngineStatus,
             cacheCount = _ctx.Economy.Current.Items.Count
         }));
 
@@ -201,6 +209,37 @@ public sealed class AltarScannerModule : ICompanionModule
             if (winW < 640 || winH < 480) return _lastMatches;
 
             var cfg = _ctx.Config.GetModuleSection(Id);
+            var scanMode = cfg["scanMode"]?.GetValue<string>() ?? "auto"; // auto | memory | ocr
+
+            // 1. Try memory mode first if enabled ("auto" or "memory")
+            if (scanMode is "auto" or "memory")
+            {
+                var (memOk, memOpen, memItems, memNote) = TryReadAltarFromMemory();
+                if (memOk)
+                {
+                    _activeEngineStatus = memOpen ? "Память: окно Алтаря открыто" : "Память: Алтарь закрыт";
+                    _lastMatches = memItems;
+                    if (memOpen || force)
+                        _overlay?.UpdateItems(memItems, memNote, show: true);
+                    else
+                        _overlay?.HideOverlay();
+                    return memItems;
+                }
+                if (scanMode == "memory")
+                {
+                    _activeEngineStatus = $"Память: {memNote}";
+                    if (force) _overlay?.UpdateItems(Array.Empty<AltarOverlayItem>(), _activeEngineStatus, show: true);
+                    else _overlay?.HideOverlay();
+                    return new List<AltarOverlayItem>();
+                }
+                // auto -> fallback to OCR cleanly!
+                _activeEngineStatus = $"Фолбэк OCR ({memNote})";
+            }
+            else
+            {
+                _activeEngineStatus = "OCR (детект окна Алтаря)";
+            }
+
             double rx = Math.Clamp(cfg["regionX"]?.GetValue<double>() ?? 6.0, 0, 80) / 100.0;
             double ry = Math.Clamp(cfg["regionY"]?.GetValue<double>() ?? 14.0, 0, 80) / 100.0;
             double rw = Math.Clamp(cfg["regionW"]?.GetValue<double>() ?? 42.0, 10, 95) / 100.0;
@@ -231,12 +270,19 @@ public sealed class AltarScannerModule : ICompanionModule
                 ? 0
                 : ocrText.Split(new[] { ' ', '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries).Length;
 
+            bool altarDetected = !string.IsNullOrWhiteSpace(ocrText) && IsAltarWindowText(ocrText);
+
+            // CRITICAL FIX: Never pop up in Hideout / on maps when the Ritual/Altar window isn't actually open!
+            if (!altarDetected && !force)
+            {
+                _lastMatches = new List<AltarOverlayItem>();
+                _overlay?.HideOverlay();
+                return _lastMatches;
+            }
+
             if (string.IsNullOrWhiteSpace(ocrText))
             {
-                if (alwaysShow || force)
-                    _overlay?.UpdateItems(Array.Empty<AltarOverlayItem>(), $"Скан {DateTime.Now:HH:mm:ss} · 0 слов (текст не найден)", show: true);
-                else
-                    _overlay?.HideOverlay();
+                _overlay?.UpdateItems(Array.Empty<AltarOverlayItem>(), $"Скан {DateTime.Now:HH:mm:ss} · 0 слов (Алтарь не найден)", show: force);
                 return new List<AltarOverlayItem>();
             }
 
@@ -245,8 +291,10 @@ public sealed class AltarScannerModule : ICompanionModule
             var found = MatchItemsFromText(ocrText, minChaos);
             _lastMatches = found;
 
-            var status = $"Скан {DateTime.Now:HH:mm:ss} · {wordCount} слов · {found.Count} топ";
-            if (found.Count > 0 || alwaysShow || force)
+            var status = altarDetected
+                ? $"Алтарь {DateTime.Now:HH:mm:ss} · {wordCount} слов · {found.Count} топ"
+                : $"Ручной скан {DateTime.Now:HH:mm:ss} · {wordCount} слов · окна Алтаря не видно";
+            if (found.Count > 0 || altarDetected && alwaysShow || force)
                 _overlay?.UpdateItems(found, status, show: true);
             else
                 _overlay?.HideOverlay();
@@ -261,6 +309,23 @@ public sealed class AltarScannerModule : ICompanionModule
         {
             Interlocked.Exchange(ref _scanBusy, 0);
         }
+    }
+
+    private static bool IsAltarWindowText(string ocrText)
+    {
+        var low = ocrText.ToLowerInvariant();
+        return AltarHeaderKeywords.Any(k => low.Contains(k, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private (bool Ok, bool IsOpen, List<AltarOverlayItem> Items, string Note) TryReadAltarFromMemory()
+    {
+        if (!_ctx.IsAdmin) return (false, false, new(), "нужны права Админа");
+        var offsets = Offsets.Load(_ctx.Config.OffsetsPath);
+        if (offsets.Ritual_UiStateOffset == 0 || offsets.Ritual_ItemsVectorOffset == 0)
+            return (false, false, new(), "оффсеты Ритуала не заданы в offsets.json");
+
+        // When offsets are populated after calibration, read Ritual UI visibility & item list here.
+        return (false, false, new(), "требуется калибровка оффсетов");
     }
 
     private List<AltarOverlayItem> MatchItemsFromText(string ocrText, double minChaos)

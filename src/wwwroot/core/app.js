@@ -974,10 +974,14 @@
       <div class="card card-gold" style="margin-bottom:14px">
         <div class="card-title">Автоматическое сканирование и оверлей</div>
         <div class="grid-3">
-          <label class="row" style="gap:8px;cursor:pointer">
-            <input type="checkbox" id="al-auto" ${c.autoScanEnabled ? 'checked' : ''}/>
-            <span><b>Авто-скан</b> (по таймеру, пока активна PoE 2)</span>
-          </label>
+          <div class="field">
+            <label>Режим сканирования</label>
+            <select class="select" id="al-mode">
+              <option value="auto" ${(c.scanMode || 'auto') === 'auto' ? 'selected' : ''}>Авто: Память → фолбэк OCR</option>
+              <option value="memory" ${c.scanMode === 'memory' ? 'selected' : ''}>Только чтение памяти</option>
+              <option value="ocr" ${c.scanMode === 'ocr' ? 'selected' : ''}>Только OCR (с детектом окна)</option>
+            </select>
+          </div>
           <div class="field">
             <label>Интервал проверки (сек)</label>
             <input class="input mono" id="al-interval" type="number" min="1" max="15" value="${c.scanIntervalSec ?? 2}"/>
@@ -986,6 +990,13 @@
             <label>Мин. цена в оверлее (Chaos)</label>
             <input class="input mono" id="al-minc" type="number" min="0" step="1" value="${c.minChaosFilter ?? 1}"/>
           </div>
+        </div>
+        <div class="row" style="margin-top:8px;justify-content:space-between">
+          <label class="row" style="gap:8px;cursor:pointer">
+            <input type="checkbox" id="al-auto" ${c.autoScanEnabled ? 'checked' : ''}/>
+            <span><b>Авто-скан</b> (включается только когда найдено окно Алтаря/Ритуала)</span>
+          </label>
+          <span class="status-pill">${d.activeEngineStatus || 'Ожидание...'}</span>
         </div>
           <label class="row" style="margin-top:8px;gap:8px;cursor:pointer">
             <input type="checkbox" id="al-always" ${c.alwaysShowOverlay !== false ? 'checked' : ''}/>
@@ -1026,6 +1037,7 @@
     `;
 
     const saveCfg = () => ipc.call('altar.saveConfig', {
+      scanMode: document.getElementById('al-mode').value,
       autoScanEnabled: document.getElementById('al-auto').checked,
       scanIntervalSec: Math.max(1, Math.min(15, +document.getElementById('al-interval').value || 2)),
       minChaosFilter: Math.max(0, +document.getElementById('al-minc').value || 0),
@@ -1035,6 +1047,7 @@
       regionW: Math.max(10, Math.min(95, +document.getElementById('al-rw').value || 42)),
       regionH: Math.max(10, Math.min(95, +document.getElementById('al-rh').value || 68))
     });
+    document.getElementById('al-mode').onchange = () => { saveCfg(); toast('Режим сканера Алтаря изменён'); };
     document.getElementById('al-auto').onchange = () => { saveCfg(); toast('Авто-скан Алтаря обновлён'); };
     document.getElementById('al-always').onchange = saveCfg;
     document.getElementById('al-rx').onchange = saveCfg;
