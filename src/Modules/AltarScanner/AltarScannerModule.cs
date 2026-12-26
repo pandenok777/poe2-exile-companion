@@ -246,15 +246,44 @@ public sealed class AltarScannerModule : ICompanionModule
             if (scanMode is "auto" or "memory")
             {
                 var (memOk, memOpen, memItems, memNote) = TryReadAltarFromMemory();
-                if (memOk)
+                // PoE 2 keeps '6 690 дани' cached in RAM even after closing 'Дары', so ALWAYS verify window visibility!
+                if (memOk && memOpen)
                 {
-                    _activeEngineStatus = memOpen ? "Память: окно Алтаря открыто" : "Память: Алтарь закрыт";
+                    bool screenVisible = force;
+                    if (!force)
+                    {
+                        try
+                        {
+                            int vx = rect.Left + (int)(winW * 0.18), vy = rect.Top + (int)(winH * 0.06);
+                            int vw = (int)(winW * 0.36), vh = (int)(winH * 0.22); // Just top header 'Дары' — super fast!
+                            using var hdrBmp = new Bitmap(vw, vh, PixelFormat.Format24bppRgb);
+                            using (var g = Graphics.FromImage(hdrBmp)) g.CopyFromScreen(vx, vy, 0, 0, new Size(vw, vh));
+                            var tmpHdr = Path.Combine(Path.GetTempPath(), "ec_altar_hdr.png");
+                            hdrBmp.Save(tmpHdr, ImageFormat.Png);
+                            var hdrTxt = await RunWindowsOcrAsync(tmpHdr);
+                            try { File.Delete(tmpHdr); } catch { }
+                            screenVisible = !string.IsNullOrWhiteSpace(hdrTxt) &&
+                                (hdrTxt.Contains("Дары", StringComparison.OrdinalIgnoreCase) ||
+                                 hdrTxt.Contains("дани", StringComparison.OrdinalIgnoreCase) ||
+                                 hdrTxt.Contains("Favours", StringComparison.OrdinalIgnoreCase) ||
+                                 hdrTxt.Contains("Tribute", StringComparison.OrdinalIgnoreCase));
+                        }
+                        catch { screenVisible = false; }
+                    }
+                    _activeEngineStatus = screenVisible ? "Память + экран: Дары открыты" : "Окно Дары закрыто";
                     _lastMatches = memItems;
-                    if (memOpen || force)
+                    if (screenVisible)
                         _overlay?.UpdateItems(memItems, memNote, show: true);
                     else
                         _overlay?.HideOverlay();
                     return memItems;
+                }
+                if (memOk && !memOpen)
+                {
+                    _activeEngineStatus = "Память: Дары закрыто";
+                    _lastMatches = new List<AltarOverlayItem>();
+                    _overlay?.HideOverlay();
+                    return _lastMatches;
                 }
                 if (scanMode == "memory")
                 {
@@ -263,7 +292,6 @@ public sealed class AltarScannerModule : ICompanionModule
                     else _overlay?.HideOverlay();
                     return new List<AltarOverlayItem>();
                 }
-                // auto -> fallback to OCR cleanly!
                 _activeEngineStatus = $"Фолбэк OCR ({memNote})";
             }
             else
