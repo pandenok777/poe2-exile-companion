@@ -50,14 +50,14 @@ public sealed class AltarScannerModule : ICompanionModule
 
     private static readonly string[] AltarUniqueHeaders =
     {
-        "подношения ритуала", "алтарь ритуала", "осталось дани",
-        "ritual favours", "ritual altar"
+        "поднести дань", "дань хозяину", "подношения ритуала", "алтарь ритуала", "осталось дани",
+        "ritual favours", "ritual altar", "defer item", "tribute remaining"
     };
 
     private static readonly string[] AltarPairKeywords =
     {
-        "отложить", "переброс", "подношени", "дань",
-        "defer", "reroll", "favours", "tribute"
+        "дары", "дани", "дань", "хозяину", "отложить", "переброс", "подношени",
+        "favours", "tribute", "defer", "reroll"
     };
 
     public void AttachOverlay(AltarOverlayForm overlay)
@@ -252,10 +252,10 @@ public sealed class AltarScannerModule : ICompanionModule
                 _activeEngineStatus = "OCR (детект окна Алтаря)";
             }
 
-            double rx = Math.Clamp(cfg["regionX"]?.GetValue<double>() ?? 6.0, 0, 80) / 100.0;
-            double ry = Math.Clamp(cfg["regionY"]?.GetValue<double>() ?? 14.0, 0, 80) / 100.0;
-            double rw = Math.Clamp(cfg["regionW"]?.GetValue<double>() ?? 42.0, 10, 95) / 100.0;
-            double rh = Math.Clamp(cfg["regionH"]?.GetValue<double>() ?? 68.0, 10, 95) / 100.0;
+            double rx = Math.Clamp(cfg["regionX"]?.GetValue<double>() ?? 18.0, 0, 80) / 100.0;
+            double ry = Math.Clamp(cfg["regionY"]?.GetValue<double>() ?? 6.0, 0, 80) / 100.0;
+            double rw = Math.Clamp(cfg["regionW"]?.GetValue<double>() ?? 36.0, 10, 95) / 100.0;
+            double rh = Math.Clamp(cfg["regionH"]?.GetValue<double>() ?? 82.0, 10, 95) / 100.0;
             bool alwaysShow = cfg["alwaysShowOverlay"]?.GetValue<bool>() ?? true;
 
             int x = rect.Left + (int)(winW * rx);
