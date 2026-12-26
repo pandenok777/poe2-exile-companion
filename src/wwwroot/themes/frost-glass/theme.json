@@ -1,0 +1,18 @@
+{
+  "id": "frost-glass",
+  "name": "Ледяное стекло Атласа",
+  "author": "Exile Companion",
+  "targets": ["main", "popup", "hud"],
+  "previewColors": ["#0B111A", "#121C2B", "#7DD3FC", "#E6F1FA"],
+  "hud": {
+    "bgHex": "#0E1624",
+    "borderHex": "#3B6B8C",
+    "textHex": "#E6F1FA",
+    "mutedHex": "#8CA3BC",
+    "okHex": "#34D399",
+    "warnHex": "#F59E0B",
+    "dangerHex": "#F87171",
+    "cornerRadiusPx": 8,
+    "fontFamily": "Consolas"
+  }
+}

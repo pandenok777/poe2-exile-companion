@@ -1,0 +1,18 @@
+{
+  "id": "tactical-graphite",
+  "name": "Clean Tactical Graphite (Концепт 1)",
+  "author": "Exile Companion",
+  "targets": ["main", "popup", "hud"],
+  "previewColors": ["#111317", "#171A20", "#34D399", "#E5C07B"],
+  "hud": {
+    "bgHex": "#14171D",
+    "borderHex": "#2A313D",
+    "textHex": "#F1F5F9",
+    "mutedHex": "#8B95A5",
+    "okHex": "#34D399",
+    "warnHex": "#E5C07B",
+    "dangerHex": "#F87171",
+    "cornerRadiusPx": 8,
+    "fontFamily": "Consolas"
+  }
+}

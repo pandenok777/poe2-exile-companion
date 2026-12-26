@@ -1,0 +1,18 @@
+@import url('../obsidian-brass/popup.css');
+:root {
+  --pc-bg: rgba(9, 10, 12, 0.96);
+  --pc-surface: #121418;
+  --pc-border: #333842;
+  --pc-accent: #F59E0B;
+  --pc-text: #F3F4F6;
+  --pc-muted: #9CA3AF;
+  --pc-ok: #10B981;
+}
+.pc-head { padding: 6px 9px; }
+.pc-name { font-size: 13.5px; }
+.pc-price-box { padding: 6px 9px; }
+.pc-price-val { font-size: 16px; }
+.pc-price-fast { font-size: 15px; }
+.pc-body { padding: 5px 9px; gap: 4px; }
+.pc-mod { font-size: 11px; padding: 2px 0; }
+.pc-card::before, .pc-card::after { display: none; }

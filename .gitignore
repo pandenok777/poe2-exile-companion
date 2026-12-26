@@ -1,0 +1,28 @@
+# Build artifacts
+bin/
+obj/
+publish/
+release_stage/
+releases/
+tmp_test_out/
+local_pkgs/
+
+# WebView2 & runtime caches
+*.WebView2/
+*.log
+test_scan.txt
+selftest_report.txt
+
+# Personal user data (NEVER commit!)
+data/user_config.json
+data/league_prices.json
+data/trade2_*.json
+data/pricechecker_last.log
+sounds/
+
+# IDE / OS
+.vs/
+.vscode/
+*.user
+Thumbs.db
+.DS_Store

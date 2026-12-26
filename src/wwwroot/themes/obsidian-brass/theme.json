@@ -1,0 +1,18 @@
+{
+  "id": "obsidian-brass",
+  "name": "Обсидиан и старинная латунь",
+  "author": "Exile Companion",
+  "targets": ["main", "popup", "hud"],
+  "previewColors": ["#0B0C0E", "#131519", "#D4A853", "#EAE4D7"],
+  "hud": {
+    "bgHex": "#0E1014",
+    "borderHex": "#634F2E",
+    "textHex": "#EAE4D7",
+    "mutedHex": "#968C7B",
+    "okHex": "#3FA676",
+    "warnHex": "#D88A38",
+    "dangerHex": "#C94242",
+    "cornerRadiusPx": 4,
+    "fontFamily": "Consolas"
+  }
+}

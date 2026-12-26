@@ -1,0 +1,15 @@
+@import url('../obsidian-brass/main.css');
+:root {
+  --bg: #0B111A;
+  --surface: #121C2B;
+  --surface-2: #19273B;
+  --border: #243752;
+  --border-gold: #3B6B8C;
+  --text: #E6F1FA;
+  --muted: #8CA3BC;
+  --accent: #7DD3FC;
+  --accent-hover: #BAE6FD;
+  --radius-card: 8px;
+  --radius-input: 6px;
+}
+.card-gold::before, .card-gold::after { display: none; }

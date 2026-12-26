@@ -1,0 +1,998 @@
+(async function () {
+  const ipc = window.ExileIpc;
+  const state = {
+    init: null,
+    uiMode: 'simple', // 'simple' | 'advanced'
+    activeModule: 'autofilter',
+    afTab: 'prices',
+    afData: null,
+    workingStyle: null,
+    locks: { 'S+': false, 'S': false, 'A': false, 'B': false, 'C': false },
+    styleHistory: [],
+    styleHistoryIdx: -1
+  };
+
+  try {
+    const svgText = await (await fetch('./icons/sprite.svg')).text();
+    document.getElementById('svg-sprite-host').innerHTML = svgText;
+  } catch {}
+
+  function toast(msg) {
+    const host = document.getElementById('toast-host');
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.textContent = msg;
+    host.appendChild(el);
+    setTimeout(() => el.remove(), 3600);
+  }
+
+  function playSoundFile(relFile, title, vol = 220) {
+    try {
+      if (window._previewAudio) { window._previewAudio.pause(); }
+      const a = new Audio(`https://sounds.local/${relFile}`);
+      a.volume = Math.max(0.05, Math.min(1, vol / 300));
+      window._previewAudio = a;
+      a.play().catch(() => toast('Не удалось воспроизвести звук'));
+      if (title) toast(`▶ ${title}`);
+    } catch { toast('Ошибка воспроизведения'); }
+  }
+
+  // WCAG 2.1 contrast helper
+  function relLum([r, g, b]) {
+    const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  }
+  function contrastRatio(c1, c2) {
+    const l1 = relLum(c1), l2 = relLum(c2);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  }
+  function hslToRgb(h, s, l) {
+    s /= 100; l /= 100;
+    const k = (n) => (n + h / 30) % 12;
+    const a = s * Math.min(l, 1 - l);
+    const f = (n) => Math.round(255 * (l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)))));
+    return [f(0), f(8), f(4), 255];
+  }
+  function generateRandomStyle(baseStyle) {
+    const next = JSON.parse(JSON.stringify(baseStyle));
+    const h0 = Math.floor(Math.random() * 360);
+    const beams = ['Red', 'Yellow', 'Orange', 'Cyan', 'Green', 'Pink', 'White'];
+    [['S+', 45, 7.0, true], ['S', 42, 7.0, false], ['A', 38, 4.5, false], ['B', 34, 4.5, false], ['C', 28, 4.5, false]].forEach(([key, fs, minR, inv], idx) => {
+      if (state.locks[key]) return;
+      const h = (h0 + idx * 38) % 360;
+      const bg = inv ? [248, 244, 236, 255] : hslToRgb(h, 28, 10 + (4 - idx) * 2);
+      let text = inv ? hslToRgb(h, 78, 28) : hslToRgb(h, 72, 78);
+      const border = hslToRgb(h, 80, 58);
+      if (contrastRatio(text, bg) < minR) text = inv ? [20, 20, 24, 255] : [245, 242, 235, 255];
+      next.tiers[key] = { ...next.tiers[key], fontSize: fs, text, border, bg, beam: idx <= 2 ? beams[(h0 + idx) % beams.length] : null };
+    });
+    return next;
+  }
+
+  function rgbToHex([r, g, b]) { return '#' + [r, g, b].map(x => x.toString(16).padStart(2, '0')).join(''); }
+  function hexToRgba(hex, a = 240) {
+    const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+    return m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16), a] : [255, 255, 255, a];
+  }
+
+  function hotkeyBadge(owner) {
+    const st = (state.init?.hotkeyStatuses || []).find(s => s.owner === owner);
+    if (!st) return '';
+    return st.registered
+      ? `<span class="status-pill"><span class="dot ok"></span>Хоткей ${st.display} активен</span>`
+      : `<span class="status-pill" style="border-color:var(--danger);color:#ff9494"><span class="dot danger"></span>${st.display} занят другой программой!</span>`;
+  }
+
+  function syncModeButtons() {
+    document.querySelectorAll('[data-uimode]').forEach(b => b.classList.toggle('active', b.dataset.uimode === state.uiMode));
+  }
+
+  function renderDock() {
+    const dock = document.getElementById('dock');
+    const mods = (state.init?.modules || []).filter((m) => m.enabled);
+    const mkBtn = (m) => `
+      <button class="dock-btn ${state.activeModule === m.id ? 'active' : ''}" data-nav="${m.id}">
+        <svg class="svg-ico"><use href="#icon-${m.iconId || 'plugin'}"/></svg>
+        <span class="dock-label">${m.displayName}</span>
+      </button>`;
+    dock.innerHTML = mods.filter(m => m.navOrder < 900).map(mkBtn).join('') + '<div class="dock-spacer"></div>' + mods.filter(m => m.navOrder >= 900).map(mkBtn).join('');
+    dock.querySelectorAll('[data-nav]').forEach((b) => {
+      b.onclick = () => { state.activeModule = b.dataset.nav; renderDock(); renderActiveModule(); };
+    });
+  }
+
+  async function renderActiveModule() {
+    const host = document.getElementById('main-view');
+    if (state.activeModule === 'threat') await renderThreat(host);
+    else if (state.activeModule === 'autofilter') await renderAutoFilter(host);
+    else if (state.activeModule === 'pricechecker') await renderPriceChecker(host);
+    else await renderSettings(host);
+  }
+
+  // ==================== MODULE 1: THREAT PRESSER ====================
+  async function renderThreat(host) {
+    const d = await ipc.call('threat.getConfig');
+    const hk = await ipc.call('app.getHotkeys');
+    if (hk?.statuses) state.init.hotkeyStatuses = hk.statuses;
+    const c = d.config || {};
+    const adv = state.uiMode === 'advanced';
+    const hkInfo = (state.init.hotkeyStatuses || []).find(s => s.owner === 'threat');
+    const hkDisp = hkInfo?.display || 'Ctrl+Q';
+
+    host.innerHTML = `
+      <div class="screen-head">
+        <div>
+          <div class="screen-title">Помощник (ХП · Мана · Угрозы)</div>
+          <div class="row" style="margin-top:4px">${hotkeyBadge('threat')}<span class="screen-sub">${d.memoryStatus || ''}</span></div>
+        </div>
+        <div class="row">
+          ${!d.isAdmin ? `<button class="btn btn-danger" id="btn-admin">Запустить от Админа</button>` : ''}
+          <button class="btn" id="btn-hud-auto" title="Поставить HUD ровно над фласками под ваше разрешение">Авто (над фласками)</button>
+          <button class="btn" id="btn-move-hud" title="Разрешить перетаскивать HUD мышкой">Двигать HUD</button>
+          <button class="btn" id="btn-test-mem">Тест памяти</button>
+          <button class="btn ${d.running ? 'btn-danger' : 'btn-primary'}" id="btn-toggle-threat">
+            <svg class="svg-ico"><use href="#icon-${d.running ? 'stop' : 'play'}"/></svg>
+            ${d.running ? `Остановить [${hkDisp}]` : `Запустить [${hkDisp}]`}
+          </button>
+        </div>
+      </div>
+
+      ${hkInfo && !hkInfo.registered ? `<div class="alert-banner">Хоткей <b>${hkDisp}</b> сейчас занят другой программой (например, старым ThreatPresser). Закройте её или смените клавишу в режиме «Расширенные».</div>` : ''}
+
+      <div class="grid-3" style="margin-bottom:14px">
+        <div class="card card-gold">
+          <div class="card-title"><span>Здоровье (HP)</span><span class="mono" id="v-hp">${d.hpPct}%</span></div>
+          <div class="bar-track"><div class="bar-fill bar-hp" id="b-hp" style="width:${d.hpPct}%"></div></div>
+        </div>
+        <div class="card card-gold">
+          <div class="card-title"><span>Мана (MP)</span><span class="mono" id="v-mp">${d.manaPct}%</span></div>
+          <div class="bar-track"><div class="bar-fill bar-mp" id="b-mp" style="width:${d.manaPct}%"></div></div>
+        </div>
+        <div class="card card-gold">
+          <div class="card-title"><span>Враги в радиусе</span><span class="mono" id="v-th">${d.threatCount}</span></div>
+          <div class="screen-sub">PoE 2: ${d.attachedPid ? 'PID ' + d.attachedPid : 'Не подключено'}</div>
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <div class="card">
+          <div class="card-title">Авто-фласка ХП</div>
+          <div class="field"><label><input type="checkbox" id="t-hp-en" ${c.hpEnabled ? 'checked' : ''}/> Пить автоматически</label></div>
+          <div class="field" style="margin-top:8px"><label>Если ХП ниже (%)</label><input class="input mono" id="t-hp-th" type="number" value="${c.hpThresholdPercent ?? 90}"/></div>
+          <div class="field" style="margin-top:8px"><label>Клавиша(и) (напр. 1)</label><input class="input mono" id="t-hp-key" value="${c.hpKeys ?? '1'}"/></div>
+          ${adv ? `
+            <div class="grid-2" style="margin-top:8px">
+              <div class="field"><label>Проверка (мс)</label><input class="input mono" id="t-hp-chk" type="number" value="${c.hpCheckIntervalMs ?? 250}"/></div>
+              <div class="field"><label>Между кл. (мс)</label><input class="input mono" id="t-hp-gap" type="number" value="${c.hpPressIntervalMs ?? 150}"/></div>
+            </div>` : ''}
+        </div>
+        <div class="card">
+          <div class="card-title">Авто-фласка Маны</div>
+          <div class="field"><label><input type="checkbox" id="t-mp-en" ${c.manaEnabled ? 'checked' : ''}/> Пить автоматически</label></div>
+          <div class="field" style="margin-top:8px"><label>Если Мана ниже (%)</label><input class="input mono" id="t-mp-th" type="number" value="${c.manaThresholdPercent ?? 55}"/></div>
+          <div class="field" style="margin-top:8px"><label>Клавиша(и) (напр. 2)</label><input class="input mono" id="t-mp-key" value="${c.manaKeys ?? '2'}"/></div>
+          ${adv ? `
+            <div class="grid-2" style="margin-top:8px">
+              <div class="field"><label>Проверка (мс)</label><input class="input mono" id="t-mp-chk" type="number" value="${c.manaCheckIntervalMs ?? 300}"/></div>
+              <div class="field"><label>Между кл. (мс)</label><input class="input mono" id="t-mp-gap" type="number" value="${c.manaPressIntervalMs ?? 150}"/></div>
+            </div>` : ''}
+        </div>
+        <div class="card">
+          <div class="card-title">Угрозы (враги рядом)</div>
+          <div class="field"><label><input type="checkbox" id="t-th-en" ${c.threatEnabled ? 'checked' : ''}/> Нажимать при врагах</label></div>
+          <div class="field" style="margin-top:8px"><label>Радиус (м, 0 = вся зона)</label><input class="input mono" id="t-th-rad" type="number" value="${c.threatRadiusMeters ?? 3}"/></div>
+          <div class="field" style="margin-top:8px"><label>Клавиша(и) (напр. w)</label><input class="input mono" id="t-th-key" value="${c.pressKey ?? 'w'}"/></div>
+          ${adv ? `
+            <div class="grid-2" style="margin-top:8px">
+              <div class="field"><label>Скан (мс)</label><input class="input mono" id="t-th-scan" type="number" value="${c.scanIntervalMs ?? 500}"/></div>
+              <div class="field"><label>Нажатие (мс)</label><input class="input mono" id="t-th-int" type="number" value="${c.pressIntervalMs ?? 333}"/></div>
+            </div>
+            <div class="row" style="margin-top:8px">
+              <label><input type="checkbox" id="t-th-hold" ${c.holdThreatKey ? 'checked' : ''}/> Удерживать</label>
+              <input class="input mono" style="width:60px" id="t-th-hsec" type="number" value="${c.threatHoldDurationSeconds ?? 2}"/> <span class="screen-sub">сек</span>
+            </div>` : ''}
+        </div>
+      </div>
+
+      ${adv ? `
+      <div class="grid-2" style="margin-top:12px">
+        <div class="card">
+          <div class="card-title">Хоткей и HUD (Расширенные)</div>
+          <div class="row">
+            <label><input type="checkbox" id="t-mod-ctrl" ${((c.toggleModifiers ?? 2) & 2) ? 'checked' : ''}/> Ctrl</label>
+            <label><input type="checkbox" id="t-mod-alt" ${((c.toggleModifiers ?? 2) & 1) ? 'checked' : ''}/> Alt</label>
+            <label><input type="checkbox" id="t-mod-shift" ${((c.toggleModifiers ?? 2) & 4) ? 'checked' : ''}/> Shift</label>
+            <input class="input mono" style="width:65px" id="t-hk-key" value="${c.toggleHotkey ?? 'Q'}"/>
+            <label style="margin-left:8px"><input type="checkbox" id="t-only-game" ${c.onlyWhenGameActive !== false ? 'checked' : ''}/> Только в PoE 2</label>
+          </div>
+          <div class="grid-3" style="margin-top:10px">
+            <div class="field"><label>HUD X</label><input class="input mono" id="t-hud-x" type="number" value="${c.hudX ?? 18}"/></div>
+            <div class="field"><label>HUD Y</label><input class="input mono" id="t-hud-y" type="number" value="${c.hudY ?? 150}"/></div>
+            <div class="field"><label>Прозрачность</label><input class="input mono" id="t-hud-op" type="number" step="0.05" value="${c.hudOpacity ?? 0.92}"/></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title"><span>Лог событий</span><button class="btn" id="btn-import-legacy" style="padding:3px 8px;font-size:11px">Импорт старого config</button></div>
+          <div class="log-box" id="threat-log-box">${(d.logs || []).map(l => `<div>${l}</div>`).join('') || 'Ожидание событий...'}</div>
+        </div>
+      </div>` : ''}
+
+      <div style="margin-top:12px" class="row">
+        <button class="btn btn-primary" id="btn-save-threat"><svg class="svg-ico"><use href="#icon-save"/></svg>Сохранить настройки</button>
+      </div>
+    `;
+
+    const adm = document.getElementById('btn-admin');
+    if (adm) adm.onclick = () => ipc.call('app.restartAsAdmin');
+    document.getElementById('btn-hud-auto').onclick = async () => {
+      await ipc.call('threat.resetHudAuto');
+      toast('HUD установлен автоматически над фласками (справа от ХП)!');
+    };
+    document.getElementById('btn-move-hud').onclick = async (e) => {
+      const r = await ipc.call('threat.toggleHudMove');
+      e.target.textContent = r.movable ? 'Закрепить HUD' : 'Двигать HUD';
+      e.target.classList.toggle('btn-primary', !!r.movable);
+      toast(r.movable ? 'HUD разблокирован — перетащите его мышкой в нужное место, затем нажмите «Закрепить HUD»!' : 'HUD закреплён и снова пропускает клики!');
+    };
+    document.getElementById('btn-toggle-threat').onclick = async () => { await ipc.call('threat.toggle'); renderThreat(host); };
+    document.getElementById('btn-test-mem').onclick = async () => {
+      const r = await ipc.call('threat.testScan');
+      toast(r.vitalsOk ? `Память ОК! HP ${r.hp}, MP ${r.mp} (PID ${r.pid})` : `Статус: PID ${r.pid || 'нет'} (подробности в test_scan.txt)`);
+      renderThreat(host);
+    };
+    const imp = document.getElementById('btn-import-legacy');
+    if (imp) imp.onclick = async () => { const r = await ipc.call('threat.importLegacy'); toast(r.imported ? 'Импортировано из F:\\poe2_threat_presser!' : 'Папка не найдена'); renderThreat(host); };
+    document.getElementById('btn-save-threat').onclick = async () => {
+      const patch = {
+        hpEnabled: document.getElementById('t-hp-en').checked,
+        hpThresholdPercent: +document.getElementById('t-hp-th').value,
+        hpKeys: document.getElementById('t-hp-key').value,
+        manaEnabled: document.getElementById('t-mp-en').checked,
+        manaThresholdPercent: +document.getElementById('t-mp-th').value,
+        manaKeys: document.getElementById('t-mp-key').value,
+        threatEnabled: document.getElementById('t-th-en').checked,
+        threatRadiusMeters: +document.getElementById('t-th-rad').value,
+        pressKey: document.getElementById('t-th-key').value
+      };
+      if (adv) {
+        patch.hpCheckIntervalMs = +document.getElementById('t-hp-chk').value;
+        patch.hpPressIntervalMs = +document.getElementById('t-hp-gap').value;
+        patch.manaCheckIntervalMs = +document.getElementById('t-mp-chk').value;
+        patch.manaPressIntervalMs = +document.getElementById('t-mp-gap').value;
+        patch.scanIntervalMs = +document.getElementById('t-th-scan').value;
+        patch.pressIntervalMs = +document.getElementById('t-th-int').value;
+        patch.holdThreatKey = document.getElementById('t-th-hold').checked;
+        patch.threatHoldDurationSeconds = +document.getElementById('t-th-hsec').value;
+        patch.toggleHotkey = document.getElementById('t-hk-key').value.trim().toUpperCase() || 'Q';
+        patch.toggleModifiers = (document.getElementById('t-mod-ctrl').checked ? 2 : 0) | (document.getElementById('t-mod-alt').checked ? 1 : 0) | (document.getElementById('t-mod-shift').checked ? 4 : 0);
+        patch.onlyWhenGameActive = document.getElementById('t-only-game').checked;
+        patch.hudX = +document.getElementById('t-hud-x').value;
+        patch.hudY = +document.getElementById('t-hud-y').value;
+        patch.hudOpacity = +document.getElementById('t-hud-op').value;
+      }
+      await ipc.call('threat.saveConfig', patch);
+      toast('Настройки Помощника сохранены и применены!');
+      renderThreat(host);
+    };
+  }
+
+  // ==================== MODULE 2: AUTOFILTER & SOUNDS ====================
+  async function renderAutoFilter(host) {
+    if (!state.afData) state.afData = await ipc.call('autofilter.getConfig');
+    const cfg = state.afData.config;
+    const adv = state.uiMode === 'advanced';
+    if (!state.workingStyle) {
+      state.workingStyle = state.afData.styles.find((s) => s.id === cfg.activeFilterStyle) || state.afData.styles[0];
+      state.styleHistory = [JSON.parse(JSON.stringify(state.workingStyle))];
+      state.styleHistoryIdx = 0;
+    }
+
+    const activeProf = state.afData.profiles.find((p) => p.id === cfg.activeProfile) || state.afData.profiles[0];
+    const themesList = state.afData.sounds?.themes || [];
+    const selectedSet = new Set(cfg.selectedSoundThemes || []);
+    const singleThemeId = cfg.singleSoundTheme || themesList[0]?.id || 'dota2';
+    const soundMode = cfg.soundMode || 'random';
+
+    const rgba = (a) => `rgba(${a[0]},${a[1]},${a[2]},${(a[3] ?? 255) / 255})`;
+    const samples = [
+      ['S+', 'Mirror of Kalandra'],
+      ['S', 'Divine Orb'],
+      ['A', 'Perfect Jeweller\'s Orb'],
+      ['A', 'Precursor Tablet'],
+      ['B', 'Waystone (Tier 15)'],
+      ['B', 'Exceptional Crescent Dagger'],
+      ['C', '1420 Gold']
+    ];
+
+    const previewHtml = samples.map(([tier, label]) => {
+      const t = state.workingStyle.tiers[tier] || state.workingStyle.tiers['A'];
+      const fs = Math.max(12, Math.min(23, Math.round((t.fontSize + (cfg.fontScaleOffset || 0)) * 0.48)));
+      return `
+        <div class="loot-plate" data-play-tier="${tier}" style="font-size:${fs}px;color:${rgba(t.text)};border-color:${rgba(t.border)};background:${rgba(t.bg)}">
+          ${t.beam ? `<div class="loot-beam" style="background:${t.beam.toLowerCase()}"></div>` : ''}
+          <span>${label}</span>
+        </div>`;
+    }).join('');
+
+    let leftBody = '';
+    if (state.afTab === 'prices') {
+      const th = activeProf.priceThresholds || {};
+      const wb = activeProf.whiteBases || {};
+      const ml = activeProf.mapsAndLeague || {};
+      const rr = activeProf.rares || {};
+      leftBody = `
+        <div class="card">
+          <div class="card-title">Основные параметры фильтра</div>
+          <div class="grid-2">
+            <div class="field">
+              <label>Профиль активности</label>
+              <select class="select" id="af-profile">
+                ${state.afData.profiles.map((p) => `<option value="${p.id}" ${p.id === cfg.activeProfile ? 'selected' : ''}>${p.name}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field">
+              <label>Размер табличек в игре</label>
+              <select class="select" id="af-font-scale">
+                <option value="-3" ${cfg.fontScaleOffset === -3 ? 'selected' : ''}>Компакт (-3)</option>
+                <option value="0" ${!cfg.fontScaleOffset ? 'selected' : ''}>Стандарт (0)</option>
+                <option value="4" ${cfg.fontScaleOffset === 4 ? 'selected' : ''}>Крупный 4K / Ultrawide (+4)</option>
+              </select>
+            </div>
+          </div>
+          <div class="field" style="margin-top:10px">
+            <label><input type="checkbox" id="af-keep-unk" ${cfg.keepUnknownNewPatchItems !== false ? 'checked' : ''}/> Патч-защита: не скрывать новые неизвестные предметы до обновления базы</label>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:10px">
+          <div class="card-title"><span>Белые базы под Сферу удачи (Orb of Chance)</span><span class="screen-sub">В игре: наведи на белую вещь → Ctrl+D</span></div>
+          <div class="grid-2" style="margin-bottom:8px">
+            <div class="field"><label>Мин. цена уника (со Сферы удачи, div)</label><input class="input mono" id="wb-min-uniq" type="number" step="0.5" value="${wb.minChanceUniqueDiv ?? 1.0}"/></div>
+            <div class="field"><label>Мин. цена самой белой базы (c)</label><input class="input mono" id="wb-min-base" type="number" step="1" value="${wb.minBaseValueChaos ?? 5.0}"/></div>
+          </div>
+          <div style="max-height:150px;overflow-y:auto">
+            <table class="tbl">
+              <thead><tr><th>Белая база</th><th>Уник (Сфера удачи)</th><th style="text-align:right">База (~c)</th><th style="text-align:right">Уник</th></tr></thead>
+              <tbody>
+                ${(state.afData.chanceBases || []).length === 0 ? '<tr><td colspan="4" style="color:var(--muted)">Нажмите «Обновить базу» сверху для загрузки цен уников</td></tr>' :
+                  (state.afData.chanceBases || []).map(b => `<tr><td><b>${b.baseRu}</b> <span class="screen-sub">(${b.baseEn})</span></td><td>${b.uniqueRu}</td><td class="mono" style="text-align:right;color:var(--muted)">${b.estBaseChaos} c</td><td class="mono" style="text-align:right;color:var(--accent);font-weight:700">${b.priceDiv >= 1 ? b.priceDiv + ' div' : b.priceChaos + ' c'}</td></tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        ${adv ? `
+        <div class="card" style="margin-top:10px">
+          <div class="card-title"><span>Тонкая настройка профиля «${activeProf.name}»</span><button class="btn" id="btn-save-prof" style="padding:4px 9px;font-size:11.5px">Сохранить профиль</button></div>
+          <div class="grid-3">
+            <div class="field"><label>Тир S+ (от div)</label><input class="input mono" id="p-sp" type="number" step="0.5" value="${th.tierSPlusDiv ?? 5}"/></div>
+            <div class="field"><label>Тир S (от div)</label><input class="input mono" id="p-s" type="number" step="0.1" value="${th.tierSDiv ?? 1}"/></div>
+            <div class="field"><label>Тир A (от c)</label><input class="input mono" id="p-a" type="number" value="${th.tierAChaos ?? 10}"/></div>
+            <div class="field"><label>Тир B (от c)</label><input class="input mono" id="p-b" type="number" step="0.5" value="${th.tierBChaos ?? 2}"/></div>
+            <div class="field"><label>Скрыть ниже (c)</label><input class="input mono" id="p-c" type="number" step="0.1" value="${th.tierCChaos ?? 1}"/></div>
+            <div class="field"><label>Золото от</label><input class="input mono" id="p-gold" type="number" value="${activeProf.gold?.minStackSize ?? 1000}"/></div>
+          </div>
+          <div class="grid-3" style="margin-top:8px">
+            <div class="field"><label>Мин. Waystone</label><input class="input mono" id="p-ws" type="number" value="${ml.minWaystoneTier ?? 14}"/></div>
+            <div class="field"><label>Редкие (Unid Tier)</label><input class="input mono" id="p-unid" type="number" value="${rr.minUnidentifiedTier ?? 4}"/></div>
+            <div class="field"><label>Шанс-базы (div)</label><input class="input mono" id="p-ch" type="number" value="${wb.minChanceUniqueDiv ?? 25}"/></div>
+          </div>
+          <div class="field" style="margin-top:8px">
+            <label>Белый список крафт-баз (EN, через запятую · ilvl ${wb.minCraftIlvl ?? 82}+)</label>
+            <input class="input mono" id="p-wl" value="${(wb.customCraftWhitelist || []).join(', ')}"/>
+          </div>
+        </div>` : `<div class="screen-sub" style="margin-top:8px">Переключите сверху на <b>«Расширенные»</b>, чтобы менять пороги цен, белые базы, Waystones и Unidentified Tier.</div>`}`;
+    } else if (state.afTab === 'sounds') {
+      const totalFiles = themesList.reduce((acc, t) => acc + (t.sounds?.length || 0), 0);
+      let selectorHtml = '';
+      if (soundMode === 'single_theme') {
+        const curTh = themesList.find(t => t.id === singleThemeId) || themesList[0];
+        selectorHtml = `
+          <div class="screen-sub" style="margin-bottom:6px">Выберите <b>одну</b> тему — кликните по карточке, а ниже можно прослушать все её звуки:</div>
+          <div class="grid-3" style="max-height:190px;overflow-y:auto;padding-right:4px;margin-bottom:10px">
+            ${themesList.map((th) => `
+              <div class="theme-card ${th.id === singleThemeId ? 'selected' : ''}" data-single-theme="${th.id}">
+                <span>${th.name}</span><span class="mono" style="opacity:0.7">${th.sounds?.length || 0}</span>
+              </div>`).join('')}
+          </div>
+          <div style="border-top:1px solid var(--border);padding-top:8px">
+            <div class="card-title" style="margin-bottom:4px"><span>Звуки темы «${curTh?.name || ''}»</span><span class="screen-sub">Клик = прослушать</span></div>
+            <div style="max-height:130px;overflow-y:auto">
+              ${(curTh?.sounds || []).map(s => `
+                <div class="sound-row">
+                  <span><span class="pc-tier" style="margin-right:6px">${s.tier_hint || 'A'}</span>${s.title}</span>
+                  <button class="btn btn-icon" style="width:24px;height:24px" data-play-file="${s.file}" data-play-title="${s.title}"><svg class="svg-ico" style="width:12px;height:12px"><use href="#icon-play"/></svg></button>
+                </div>`).join('')}
+            </div>
+          </div>`;
+      } else if (soundMode === 'manual') {
+        const allSounds = themesList.flatMap(t => (t.sounds || []).map(s => ({ ...s, theme: t.name })));
+        const ts = cfg.tierSounds || {};
+        selectorHtml = ['S+', 'S', 'A', 'B', 'C'].map(tier => `
+          <div class="row" style="justify-content:space-between;margin-bottom:6px">
+            <span class="mono" style="width:55px;color:var(--accent)">Тир ${tier}</span>
+            <select class="select manual-tier-sel" data-tier="${tier}" style="flex:1">
+              <option value="">— Авто —</option>
+              ${allSounds.map(s => `<option value="${s.file}" ${ts[tier] === s.file ? 'selected' : ''}>[${s.theme}] ${s.title}</option>`).join('')}
+            </select>
+            <button class="btn btn-icon" data-play-tier-manual="${tier}"><svg class="svg-ico"><use href="#icon-play"/></svg></button>
+          </div>`).join('');
+      } else {
+        selectorHtml = `
+          <div class="row" style="margin-bottom:8px">
+            <button class="btn" id="btn-snd-all" style="padding:4px 8px;font-size:11.5px">Выбрать все</button>
+            <button class="btn" id="btn-snd-none" style="padding:4px 8px;font-size:11.5px">Снять все</button>
+            <button class="btn" id="btn-shuffle-snd" style="padding:4px 8px;font-size:11.5px"><svg class="svg-ico"><use href="#icon-dice"/></svg>Перемешать</button>
+            <span class="screen-sub">Выбрано тем: ${selectedSet.size}</span>
+          </div>
+          <div class="grid-3" style="max-height:270px;overflow-y:auto;padding-right:4px">
+            ${themesList.map((th) => `
+              <label class="theme-card ${selectedSet.has(th.id) ? 'selected' : ''}">
+                <span><input type="checkbox" class="snd-theme-cb" value="${th.id}" ${selectedSet.has(th.id) ? 'checked' : ''} style="margin-right:6px"/>${th.name}</span>
+                <span class="mono" style="opacity:0.7">${th.sounds?.length || 0}</span>
+              </label>`).join('')}
+          </div>`;
+      }
+
+      leftBody = `
+        <div class="card">
+          <div class="card-title">
+            <span>Звуки (${themesList.length} тем · ${totalFiles} .mp3)</span>
+            ${adv ? `<button class="btn" id="btn-open-custom-snd" style="padding:4px 8px;font-size:11.5px"><svg class="svg-ico"><use href="#icon-folder"/></svg>sounds/custom</button>` : ''}
+          </div>
+          <div class="row" style="margin-bottom:10px;justify-content:space-between">
+            <select class="select" id="af-snd-mode">
+              <option value="single_theme" ${soundMode === 'single_theme' ? 'selected' : ''}>Одна тема (выбор 1 темы)</option>
+              <option value="random" ${soundMode === 'random' ? 'selected' : ''}>Рандом из отмеченных тем</option>
+              ${adv ? `<option value="manual" ${soundMode === 'manual' ? 'selected' : ''}>Вручную по тирам</option>` : ''}
+            </select>
+            <label class="row"><span class="screen-sub">Громкость:</span><input type="range" min="0" max="300" value="${cfg.soundVolume ?? 220}" id="af-snd-vol"/></label>
+          </div>
+          ${selectorHtml}
+        </div>`;
+    } else {
+      leftBody = `
+        <div class="card">
+          <div class="card-title">Стиль табличек и замочки «Рандома»</div>
+          <div class="field" style="margin-bottom:10px">
+            <label>Готовая цветовая схема фильтра</label>
+            <select class="select" id="af-style-select">
+              ${state.afData.styles.map((s) => `<option value="${s.id}" ${s.id === state.workingStyle.id ? 'selected' : ''}>${s.name}</option>`).join('')}
+            </select>
+          </div>
+          <div class="screen-sub" style="margin-bottom:6px">Заблокируйте понравившийся тир 🔒, чтобы «Рандом» его не менял:</div>
+          <div class="row">
+            ${['S+', 'S', 'A', 'B', 'C'].map((k) => `
+              <button class="btn ${state.locks[k] ? 'btn-primary' : ''}" data-lock="${k}">
+                <svg class="svg-ico"><use href="#icon-${state.locks[k] ? 'lock' : 'unlock'}"/></svg> ${k}
+              </button>`).join('')}
+          </div>
+          ${adv ? `
+            <div style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px">
+              <div class="card-title">Тонкая настройка цветов и шрифтов по тирам</div>
+              ${['S+', 'S', 'A', 'B', 'C'].map(k => {
+                const t = state.workingStyle.tiers[k];
+                return `<div class="row" style="justify-content:space-between;margin-bottom:6px">
+                  <span class="mono" style="width:28px;color:var(--accent)">${k}</span>
+                  <label class="screen-sub">Шрифт <input class="input mono tier-fs" data-tk="${k}" type="number" min="18" max="45" style="width:54px" value="${t.fontSize}"/></label>
+                  <label class="screen-sub">Текст <input type="color" class="tier-col" data-tk="${k}" data-prop="text" value="${rgbToHex(t.text)}"/></label>
+                  <label class="screen-sub">Рамка <input type="color" class="tier-col" data-tk="${k}" data-prop="border" value="${rgbToHex(t.border)}"/></label>
+                  <label class="screen-sub">Фон <input type="color" class="tier-col" data-tk="${k}" data-prop="bg" value="${rgbToHex(t.bg)}"/></label>
+                </div>`;
+              }).join('')}
+            </div>` : ''}
+        </div>`;
+    }
+
+    host.innerHTML = `
+      <div class="screen-head">
+        <div>
+          <div class="screen-title">Авто-фильтр и Звуки</div>
+          <div class="screen-sub">Живые цены poe.ninja + api.poe2scout.com · 32 темы (305 .mp3)</div>
+        </div>
+        <button class="btn btn-primary" id="btn-deploy-filter">
+          <svg class="svg-ico"><use href="#icon-play"/></svg> Собрать и установить в PoE 2
+        </button>
+      </div>
+
+      <div class="af-split">
+        <div>
+          <div class="tabs">
+            <button class="tab-btn ${state.afTab === 'prices' ? 'active' : ''}" data-aftab="prices">Профиль и Цены</button>
+            <button class="tab-btn ${state.afTab === 'style' ? 'active' : ''}" data-aftab="style">Стиль и Цвета</button>
+            <button class="tab-btn ${state.afTab === 'sounds' ? 'active' : ''}" data-aftab="sounds">Звуки (${themesList.length} тем)</button>
+          </div>
+          ${leftBody}
+        </div>
+
+        <div class="card card-gold">
+          <div class="card-title">
+            <span>Превью на полу карты (клик = звук)</span>
+            <span class="mono" style="color:var(--accent)">${state.workingStyle.name}</span>
+          </div>
+          <div class="ground-canvas">${previewHtml}</div>
+          <div class="row" style="margin-top:12px;justify-content:space-between">
+            <div class="row">
+              <button class="btn btn-primary" id="btn-rand-style"><svg class="svg-ico"><use href="#icon-dice"/></svg>Рандом</button>
+              <button class="btn btn-icon" id="btn-undo-style" title="Откат" ${state.styleHistoryIdx <= 0 ? 'disabled' : ''}><svg class="svg-ico"><use href="#icon-undo"/></svg></button>
+              <button class="btn btn-icon" id="btn-redo-style" title="Вперёд" ${state.styleHistoryIdx >= state.styleHistory.length - 1 ? 'disabled' : ''}><svg class="svg-ico"><use href="#icon-redo"/></svg></button>
+            </div>
+            <button class="btn" id="btn-save-custom-style"><svg class="svg-ico"><use href="#icon-save"/></svg>Сохранить стиль</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    // Bindings
+    host.querySelectorAll('[data-aftab]').forEach((b) => b.onclick = () => { state.afTab = b.dataset.aftab; renderAutoFilter(host); });
+    host.querySelectorAll('[data-lock]').forEach((b) => b.onclick = () => { state.locks[b.dataset.lock] = !state.locks[b.dataset.lock]; renderAutoFilter(host); });
+
+    // Click-to-play on ground loot preview (respects single_theme / random / manual!)
+    host.querySelectorAll('[data-play-tier]').forEach((el) => {
+      el.onclick = () => {
+        const rawTier = el.dataset.playTier;
+        if (soundMode === 'manual' && cfg.tierSounds?.[rawTier]) {
+          playSoundFile(cfg.tierSounds[rawTier], `Тир ${rawTier}`, cfg.soundVolume ?? 220);
+          return;
+        }
+        const activeThemes = soundMode === 'single_theme'
+          ? themesList.filter(t => t.id === singleThemeId)
+          : themesList.filter(t => selectedSet.size === 0 || selectedSet.has(t.id));
+        const pool = activeThemes.flatMap(t => t.sounds || []);
+        if (!pool.length) { toast('Выберите хотя бы одну звуковую тему'); return; }
+        const tier = rawTier.replace('+', '');
+        const tierPool = pool.filter(s => (s.tier_hint || '').toUpperCase() === tier);
+        const src = tierPool.length ? tierPool : pool;
+        const pick = src[Math.floor(Math.random() * src.length)];
+        playSoundFile(pick.file, pick.title, cfg.soundVolume ?? 220);
+      };
+    });
+
+    const profEl = document.getElementById('af-profile');
+    if (profEl) profEl.onchange = () => { cfg.activeProfile = profEl.value; ipc.call('autofilter.saveConfig', { activeProfile: cfg.activeProfile }); renderAutoFilter(host); };
+    const fsEl = document.getElementById('af-font-scale');
+    if (fsEl) fsEl.onchange = () => { cfg.fontScaleOffset = +fsEl.value; ipc.call('autofilter.saveConfig', { fontScaleOffset: cfg.fontScaleOffset }); renderAutoFilter(host); };
+    const unkEl = document.getElementById('af-keep-unk');
+    if (unkEl) unkEl.onchange = () => { cfg.keepUnknownNewPatchItems = unkEl.checked; ipc.call('autofilter.saveConfig', { keepUnknownNewPatchItems: unkEl.checked }); };
+
+    // Save the 2 white-base thresholds immediately on change
+    const wbUniqEl = document.getElementById('wb-min-uniq');
+    const wbBaseEl = document.getElementById('wb-min-base');
+    const saveWbQuick = async () => {
+      activeProf.whiteBases.minChanceUniqueDiv = +wbUniqEl.value;
+      activeProf.whiteBases.minBaseValueChaos = +wbBaseEl.value;
+      const r = await ipc.call('autofilter.saveProfile', activeProf);
+      state.afData.profiles = r.profiles;
+      toast('Пороги белых баз сохранены');
+    };
+    if (wbUniqEl) wbUniqEl.onchange = saveWbQuick;
+    if (wbBaseEl) wbBaseEl.onchange = saveWbQuick;
+
+    const saveProf = document.getElementById('btn-save-prof');
+    if (saveProf) saveProf.onclick = async () => {
+      activeProf.priceThresholds = {
+        tierSPlusDiv: +document.getElementById('p-sp').value,
+        tierSDiv: +document.getElementById('p-s').value,
+        tierAChaos: +document.getElementById('p-a').value,
+        tierBChaos: +document.getElementById('p-b').value,
+        tierCChaos: +document.getElementById('p-c').value
+      };
+      activeProf.gold = { minStackSize: +document.getElementById('p-gold').value };
+      activeProf.mapsAndLeague.minWaystoneTier = +document.getElementById('p-ws').value;
+      activeProf.rares.minUnidentifiedTier = +document.getElementById('p-unid').value;
+      activeProf.whiteBases.minChanceUniqueDiv = +document.getElementById('p-ch').value;
+      activeProf.whiteBases.customCraftWhitelist = document.getElementById('p-wl').value.split(',').map(x => x.trim()).filter(Boolean);
+      const r = await ipc.call('autofilter.saveProfile', activeProf);
+      state.afData.profiles = r.profiles;
+      toast(`Профиль «${activeProf.name}» сохранён!`);
+    };
+
+    // Sound mode & theme selectors
+    const sndModeEl = document.getElementById('af-snd-mode');
+    if (sndModeEl) sndModeEl.onchange = () => {
+      cfg.soundMode = sndModeEl.value;
+      ipc.call('autofilter.saveConfig', { soundMode: cfg.soundMode });
+      renderAutoFilter(host);
+    };
+    const sndVolEl = document.getElementById('af-snd-vol');
+    if (sndVolEl) sndVolEl.onchange = () => { cfg.soundVolume = +sndVolEl.value; ipc.call('autofilter.saveConfig', { soundVolume: cfg.soundVolume }); };
+
+    host.querySelectorAll('[data-single-theme]').forEach(el => el.onclick = () => {
+      cfg.singleSoundTheme = el.dataset.singleTheme;
+      ipc.call('autofilter.saveConfig', { singleSoundTheme: cfg.singleSoundTheme });
+      renderAutoFilter(host);
+    });
+    host.querySelectorAll('[data-play-file]').forEach(b => b.onclick = () => playSoundFile(b.dataset.playFile, b.dataset.playTitle, cfg.soundVolume ?? 220));
+    host.querySelectorAll('.snd-theme-cb').forEach((cb) => cb.onchange = () => {
+      cfg.selectedSoundThemes = [...host.querySelectorAll('.snd-theme-cb:checked')].map((x) => x.value);
+      ipc.call('autofilter.saveConfig', { selectedSoundThemes: cfg.selectedSoundThemes });
+      renderAutoFilter(host);
+    });
+    const allBtn = document.getElementById('btn-snd-all');
+    if (allBtn) allBtn.onclick = () => { cfg.selectedSoundThemes = themesList.map(t => t.id); ipc.call('autofilter.saveConfig', { selectedSoundThemes: cfg.selectedSoundThemes }); renderAutoFilter(host); };
+    const noneBtn = document.getElementById('btn-snd-none');
+    if (noneBtn) noneBtn.onclick = () => { cfg.selectedSoundThemes = []; ipc.call('autofilter.saveConfig', { selectedSoundThemes: [] }); renderAutoFilter(host); };
+    const shuf = document.getElementById('btn-shuffle-snd');
+    if (shuf) shuf.onclick = async () => { await ipc.call('autofilter.shuffleSounds'); toast('Звуки перемешаны!'); };
+    const openCust = document.getElementById('btn-open-custom-snd');
+    if (openCust) openCust.onclick = () => ipc.call('autofilter.openCustomSounds');
+
+    host.querySelectorAll('.manual-tier-sel').forEach(sel => sel.onchange = () => {
+      cfg.tierSounds = cfg.tierSounds || {};
+      cfg.tierSounds[sel.dataset.tier] = sel.value;
+      ipc.call('autofilter.saveConfig', { tierSounds: cfg.tierSounds });
+    });
+    host.querySelectorAll('[data-play-tier-manual]').forEach(b => b.onclick = () => {
+      const f = cfg.tierSounds?.[b.dataset.playTierManual];
+      if (f) playSoundFile(f, `Тир ${b.dataset.playTierManual}`, cfg.soundVolume ?? 220);
+      else toast('Сначала выберите звук для этого тира');
+    });
+
+    // Style controls
+    const stSel = document.getElementById('af-style-select');
+    if (stSel) stSel.onchange = () => {
+      const found = state.afData.styles.find((s) => s.id === stSel.value);
+      if (found) { state.workingStyle = JSON.parse(JSON.stringify(found)); cfg.activeFilterStyle = found.id; ipc.call('autofilter.saveConfig', { activeFilterStyle: found.id }); renderAutoFilter(host); }
+    };
+    host.querySelectorAll('.tier-fs').forEach(inp => inp.onchange = () => {
+      state.workingStyle.tiers[inp.dataset.tk].fontSize = Math.max(18, Math.min(45, +inp.value));
+      renderAutoFilter(host);
+    });
+    host.querySelectorAll('.tier-col').forEach(inp => inp.onchange = () => {
+      const t = state.workingStyle.tiers[inp.dataset.tk];
+      t[inp.dataset.prop] = hexToRgba(inp.value, t[inp.dataset.prop]?.[3] ?? 245);
+      renderAutoFilter(host);
+    });
+
+    document.getElementById('btn-rand-style').onclick = () => {
+      state.workingStyle = generateRandomStyle(state.workingStyle);
+      state.workingStyle.name = 'Рандом #' + (state.styleHistory.length + 1);
+      state.styleHistory = state.styleHistory.slice(0, state.styleHistoryIdx + 1);
+      state.styleHistory.push(JSON.parse(JSON.stringify(state.workingStyle)));
+      if (state.styleHistory.length > 15) state.styleHistory.shift();
+      state.styleHistoryIdx = state.styleHistory.length - 1;
+      renderAutoFilter(host);
+    };
+    document.getElementById('btn-undo-style').onclick = () => {
+      if (state.styleHistoryIdx > 0) { state.styleHistoryIdx--; state.workingStyle = JSON.parse(JSON.stringify(state.styleHistory[state.styleHistoryIdx])); renderAutoFilter(host); }
+    };
+    document.getElementById('btn-redo-style').onclick = () => {
+      if (state.styleHistoryIdx < state.styleHistory.length - 1) { state.styleHistoryIdx++; state.workingStyle = JSON.parse(JSON.stringify(state.styleHistory[state.styleHistoryIdx])); renderAutoFilter(host); }
+    };
+    document.getElementById('btn-save-custom-style').onclick = async () => {
+      const name = prompt('Название вашего стиля:', state.workingStyle.name) || 'Мой стиль';
+      state.workingStyle.id = 'custom_' + Date.now();
+      state.workingStyle.name = name;
+      const r = await ipc.call('autofilter.saveStyle', state.workingStyle);
+      state.afData.styles = r.styles;
+      cfg.activeFilterStyle = r.id;
+      await ipc.call('autofilter.saveConfig', { activeFilterStyle: r.id });
+      toast(`Стиль «${name}» сохранён!`);
+      renderAutoFilter(host);
+    };
+    document.getElementById('btn-deploy-filter').onclick = async () => {
+      // Always persist the currently displayed workingStyle (including unsaved Random/color edits!) before compiling
+      if (state.workingStyle) {
+        const ws = JSON.parse(JSON.stringify(state.workingStyle));
+        if (!ws.id || ws.isBuiltIn === false || ws.name.startsWith('Рандом #')) {
+          ws.id = 'active_custom';
+          const saved = await ipc.call('autofilter.saveStyle', ws);
+          state.afData.styles = saved.styles;
+          cfg.activeFilterStyle = saved.id;
+          await ipc.call('autofilter.saveConfig', { activeFilterStyle: saved.id });
+        }
+      }
+      const r = await ipc.call('autofilter.compileAndDeploy');
+      toast(`Установлено в PoE 2! Правил: ${r.rules}, звуков: ${r.soundsCopied} (в корне PoE 2)`);
+    };
+  }
+
+  // ==================== MODULE 3: PRICE CHECKER ====================
+  async function renderPriceChecker(host) {
+    const d = await ipc.call('pricecheck.getConfig');
+    const hk = await ipc.call('app.getHotkeys');
+    if (hk?.statuses) state.init.hotkeyStatuses = hk.statuses;
+    const c = d.config || {};
+    const adv = state.uiMode === 'advanced';
+    const appCfg = state.init.config.appearance || {};
+    const popupThemes = (state.init.themes || []).filter((t) => (t.targets || []).includes('popup'));
+    const hkInfo = (state.init.hotkeyStatuses || []).find(s => s.owner === 'pricechecker');
+
+    host.innerHTML = `
+      <div class="screen-head">
+        <div>
+          <div class="screen-title">Прайс-чекер</div>
+          <div class="row" style="margin-top:4px">
+            ${hotkeyBadge('pricechecker')}
+            <span class="status-pill mono">Trade2 лимит: ${d.rateLimitRemaining ?? 22}/${d.rateLimitMax ?? 22}</span>
+          </div>
+        </div>
+        <div class="row">
+          <button class="btn" id="btn-check-clip">Проверить из буфера</button>
+          <button class="btn btn-primary" id="btn-preview-pc"><svg class="svg-ico"><use href="#icon-eye"/></svg> Предпросмотр поп-апа</button>
+        </div>
+      </div>
+
+      ${hkInfo && !hkInfo.registered ? `<div class="alert-banner">Хоткей <b>${hkInfo.display}</b> занят другой программой (напр., Exiled Exchange 2). Закройте её или смените хоткей в режиме «Расширенные».</div>` : ''}
+
+      <div class="grid-2" style="margin-bottom:14px">
+        <div class="card card-gold">
+          <div class="card-title">Скин всплывающего окна</div>
+          <div class="field">
+            <label>Меняется мгновенно без пересборки программы</label>
+            <select class="select" id="pc-skin-sel">
+              ${popupThemes.map((t) => `<option value="${t.id}" ${t.id === appCfg.popupSkin ? 'selected' : ''}>${t.name}</option>`).join('')}
+            </select>
+          </div>
+          ${adv ? `<button class="btn" style="margin-top:8px" id="btn-open-themes"><svg class="svg-ico"><use href="#icon-folder"/></svg>Открыть папку скинов</button>` : ''}
+        </div>
+        <div class="card">
+          <div class="card-title">Параметры оценки</div>
+          <div class="grid-2">
+            <div class="field"><label>Быстрая продажа (-%)</label><input class="input mono" id="pc-disc" type="number" value="${c.fastSaleDiscountPercent ?? 15}"/></div>
+            ${adv ? `<div class="field"><label>Множитель min ролла</label><input class="input mono" id="pc-mult" type="number" step="0.02" value="${c.statMinMultiplier ?? 0.88}"/></div>`
+                  : `<div class="field"><label>Как пользоваться</label><div class="screen-sub">Наведи курсор на вещь в PoE 2 и нажми <b>${hkInfo?.display || 'Ctrl+D'}</b></div></div>`}
+          </div>
+          ${adv ? `
+            <div class="row" style="margin-top:10px">
+              <span class="screen-sub">Хоткей:</span>
+              <label><input type="checkbox" id="pc-m-ctrl" ${((c.modifiers ?? 2) & 2) ? 'checked' : ''}/> Ctrl</label>
+              <label><input type="checkbox" id="pc-m-alt" ${((c.modifiers ?? 2) & 1) ? 'checked' : ''}/> Alt</label>
+              <label><input type="checkbox" id="pc-m-shift" ${((c.modifiers ?? 2) & 4) ? 'checked' : ''}/> Shift</label>
+              <input class="input mono" style="width:55px" id="pc-hk-key" value="${c.hotkey ?? 'D'}"/>
+            </div>
+            <div class="row" style="margin-top:8px">
+              <label><input type="checkbox" id="pc-excl" ${c.excludeOwnAccount !== false ? 'checked' : ''}/> Исключать мои лоты</label>
+              <label><input type="checkbox" id="pc-pause-th" ${c.pauseThreatWhileOpen !== false ? 'checked' : ''}/> Пауза Помощника при открытии</label>
+            </div>
+            <div class="field" style="margin-top:8px">
+              <label>Опасные моды Waystones (через запятую — подсветятся красным)</label>
+              <input class="input" id="pc-danger" value="${c.dangerousMapMods ?? 'не могут восстанавливать, максимальному сопротивлению, временные цепи, уязвимость к стихиям'}"/>
+            </div>` : ''}
+          <button class="btn" style="margin-top:10px" id="btn-save-pc"><svg class="svg-ico"><use href="#icon-save"/></svg>Сохранить</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Сессия проверок (50 последних) · Итого: <b class="mono" style="color:var(--accent)">${d.sessionTotalDiv ?? 0} div</b></span>
+          <button class="btn btn-icon" id="btn-clear-hist" title="Очистить сессию"><svg class="svg-ico"><use href="#icon-trash"/></svg></button>
+        </div>
+        <table class="tbl">
+          <thead><tr><th>Время</th><th>Предмет</th><th>Рынок</th><th>Быстро</th><th>Тег</th><th>Источник</th></tr></thead>
+          <tbody>
+            ${(d.history || []).length === 0 ? '<tr><td colspan="6" style="color:var(--muted)">Нажмите Ctrl+D на предмете в PoE 2 (Alt+W — PoE2DB Wiki), либо «Проверить из буфера»</td></tr>' :
+              d.history.map((h) => `<tr><td class="mono">${h.checkedAt}</td><td>${h.item?.name || h.item?.baseType}</td><td class="mono" style="color:var(--accent)">${h.marketPriceText} ${h.marketCurrencyKey || ''}</td><td class="mono" style="color:var(--ok)">${h.fastSalePriceText} ${h.fastSaleCurrencyKey || ''}</td><td><span class="pc-tier">${h.valueTag || '—'}</span></td><td>${h.liquidityBadge}</td></tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    document.getElementById('btn-preview-pc').onclick = () => ipc.call('pricecheck.previewSample');
+    document.getElementById('btn-check-clip').onclick = async () => {
+      const r = await ipc.call('pricecheck.checkClipboard');
+      if (!r.ok) toast(r.message || 'Буфер пуст');
+      else renderPriceChecker(host);
+    };
+    const ot = document.getElementById('btn-open-themes');
+    if (ot) ot.onclick = () => ipc.call('app.openFolder', { kind: 'themes' });
+    document.getElementById('pc-skin-sel').onchange = async (e) => {
+      appCfg.popupSkin = e.target.value;
+      await ipc.call('app.setAppearance', { popupSkin: appCfg.popupSkin });
+      toast('Скин поп-апа переключён!');
+    };
+    document.getElementById('btn-save-pc').onclick = async () => {
+      const patch = { fastSaleDiscountPercent: +document.getElementById('pc-disc').value };
+      if (adv) {
+        patch.statMinMultiplier = +document.getElementById('pc-mult').value;
+        patch.hotkey = document.getElementById('pc-hk-key').value.trim().toUpperCase() || 'D';
+        patch.modifiers = (document.getElementById('pc-m-ctrl').checked ? 2 : 0) | (document.getElementById('pc-m-alt').checked ? 1 : 0) | (document.getElementById('pc-m-shift').checked ? 4 : 0);
+        patch.excludeOwnAccount = document.getElementById('pc-excl').checked;
+        patch.pauseThreatWhileOpen = document.getElementById('pc-pause-th').checked;
+        patch.dangerousMapMods = document.getElementById('pc-danger').value;
+      }
+      await ipc.call('pricecheck.saveConfig', patch);
+      toast('Настройки Прайс-чекера сохранены!');
+      renderPriceChecker(host);
+    };
+    document.getElementById('btn-clear-hist').onclick = async () => { await ipc.call('pricecheck.clearHistory'); renderPriceChecker(host); };
+  }
+
+  // ==================== MODULE 4: SETTINGS ====================
+  async function renderSettings(host) {
+    const d = await ipc.call('data.getStatus');
+    const adv = state.uiMode === 'advanced';
+    const appCfg = state.init.config.appearance || {};
+    const mainThemes = (state.init.themes || []).filter((t) => (t.targets || []).includes('main'));
+    const hudThemes = (state.init.themes || []).filter((t) => (t.targets || []).includes('hud'));
+
+    host.innerHTML = `
+      <div class="screen-head">
+        <div>
+          <div class="screen-title">База, Темы и Модули</div>
+          <div class="screen-sub">Патч-независимые настройки · Темы меняются без пересборки EXE</div>
+        </div>
+        <div class="row">
+          ${adv ? `<button class="btn" id="btn-open-data"><svg class="svg-ico"><use href="#icon-folder"/></svg>Папка data/</button>` : ''}
+          <button class="btn" id="btn-reload-ui">Перезагрузить UI</button>
+        </div>
+      </div>
+      <div class="grid-2" style="margin-bottom:14px">
+        <div class="card card-gold">
+          <div class="card-title">Общие настройки и Темы</div>
+          <div class="grid-2">
+            <div class="field">
+              <label>Тема главного окна</label>
+              <select class="select" id="set-main-theme">${mainThemes.map((t) => `<option value="${t.id}" ${t.id === appCfg.mainTheme ? 'selected' : ''}>${t.name}</option>`).join('')}</select>
+            </div>
+            <div class="field">
+              <label>Тема HUD-плашки</label>
+              <select class="select" id="set-hud-theme">${hudThemes.map((t) => `<option value="${t.id}" ${t.id === appCfg.hudTheme ? 'selected' : ''}>${t.name}</option>`).join('')}</select>
+            </div>
+          </div>
+          <div class="grid-2" style="margin-top:8px">
+            <div class="field">
+              <label>Лига PoE 2</label>
+              <select class="select" id="set-league">${(d.economy?.availableLeagues || ['Conquerors of Wraeclast']).map(l => `<option value="${l}" ${l === d.general?.league ? 'selected' : ''}>${l}</option>`).join('')}</select>
+            </div>
+            <div class="field">
+              <label>Аккаунт PoE 2</label>
+              <input class="input mono" id="set-acc" value="${d.general?.ownAccountName || ''}"/>
+            </div>
+          </div>
+          ${adv ? `<div class="field" style="margin-top:8px"><label>Папка PoE 2 (для .filter)</label><input class="input mono" id="set-poe-dir" value="${d.general?.poe2Folder || ''}"/></div>` : ''}
+          <button class="btn btn-primary" style="margin-top:10px" id="btn-save-gen">Сохранить</button>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Подключённые модули (ICompanionModule)</div>
+          ${(state.init.modules || []).filter((m) => m.id !== 'settings').map((m) => `
+            <div class="row" style="justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--border)">
+              <span><b>${m.displayName}</b> <span class="screen-sub">(${m.id})</span></span>
+              <input type="checkbox" class="mod-toggle" data-mid="${m.id}" ${m.enabled ? 'checked' : ''}/>
+            </div>`).join('')}
+        </div>
+      </div>
+
+      ${adv ? `
+      <div class="card">
+        <div class="card-title">Редактор offsets.json (обновление после патчей PoE 2 без пересборки)</div>
+        <textarea class="input mono" id="set-offsets" style="width:100%;height:140px;resize:vertical">${d.offsetsContent || '{}'}</textarea>
+        <button class="btn" style="margin-top:8px" id="btn-save-off">Сохранить offsets.json</button>
+      </div>` : ''}
+    `;
+
+    document.getElementById('btn-reload-ui').onclick = () => ipc.call('app.reloadUi');
+    const od = document.getElementById('btn-open-data');
+    if (od) od.onclick = () => ipc.call('app.openFolder', { kind: 'data' });
+    document.getElementById('set-main-theme').onchange = async (e) => {
+      appCfg.mainTheme = e.target.value;
+      document.getElementById('theme-css').href = `./themes/${appCfg.mainTheme}/main.css`;
+      await ipc.call('app.setAppearance', { mainTheme: appCfg.mainTheme });
+      toast('Тема окна изменена');
+    };
+    document.getElementById('set-hud-theme').onchange = async (e) => {
+      appCfg.hudTheme = e.target.value;
+      await ipc.call('app.setAppearance', { hudTheme: appCfg.hudTheme });
+      toast('Тема HUD-плашки изменена');
+    };
+    document.getElementById('btn-save-gen').onclick = async () => {
+      const patch = { league: document.getElementById('set-league').value, ownAccountName: document.getElementById('set-acc').value };
+      if (adv) patch.poe2Folder = document.getElementById('set-poe-dir').value;
+      await ipc.call('data.saveGeneral', patch);
+      toast('Настройки сохранены!');
+    };
+    const soff = document.getElementById('btn-save-off');
+    if (soff) soff.onclick = async () => { await ipc.call('data.saveOffsets', { content: document.getElementById('set-offsets').value }); toast('offsets.json сохранён'); };
+    host.querySelectorAll('.mod-toggle').forEach((cb) => cb.onchange = async () => {
+      await ipc.call('app.toggleModule', { id: cb.dataset.mid, enabled: cb.checked });
+      const m = state.init.modules.find((x) => x.id === cb.dataset.mid);
+      if (m) m.enabled = cb.checked;
+      renderDock();
+      toast('Модули обновлены');
+    });
+  }
+
+  // Dock hover expand
+  const grid = document.getElementById('body-grid');
+  const dock = document.getElementById('dock');
+  dock.addEventListener('mouseenter', () => grid.classList.add('expanded'));
+  dock.addEventListener('mouseleave', () => grid.classList.remove('expanded'));
+
+  // Simple / Advanced toggle
+  document.querySelectorAll('[data-uimode]').forEach(btn => {
+    btn.onclick = async () => {
+      state.uiMode = btn.dataset.uimode;
+      syncModeButtons();
+      await ipc.call('app.setAppearance', { uiMode: state.uiMode });
+      renderActiveModule();
+    };
+  });
+
+  // Topbar smooth pointer-capture drag & controls
+  const topbar = document.querySelector('.topbar');
+  let wDrag = false, wsx = 0, wsy = 0;
+  topbar.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('button, select, input')) return;
+    wDrag = true; wsx = e.screenX; wsy = e.screenY;
+    topbar.setPointerCapture(e.pointerId);
+    ipc.call('app.windowAction', { action: 'dragStart' });
+  });
+  topbar.addEventListener('pointermove', (e) => {
+    if (!wDrag) return;
+    ipc.call('app.windowAction', { action: 'dragMove', dx: Math.round(e.screenX - wsx), dy: Math.round(e.screenY - wsy) });
+  });
+  const endWDrag = (e) => { if (!wDrag) return; wDrag = false; try { topbar.releasePointerCapture(e.pointerId); } catch {} };
+  topbar.addEventListener('pointerup', endWDrag);
+  topbar.addEventListener('pointercancel', endWDrag);
+  document.getElementById('btn-min').onclick = () => ipc.call('app.windowAction', { action: 'min' });
+  document.getElementById('btn-max').onclick = () => ipc.call('app.windowAction', { action: 'max' });
+  document.getElementById('btn-close').onclick = () => ipc.call('app.windowAction', { action: 'close' });
+  document.getElementById('btn-sync-all').onclick = async () => {
+    toast('Синхронизация лиги, poe.ninja и poe2scout...');
+    const r = await ipc.call('data.syncAll');
+    document.getElementById('league-ticker').textContent = `${r.league} · 1 div = ${Math.round(r.divineToChaos * 10) / 10} c = ${Math.round(r.divineToExalted)} ex`;
+    toast(`База обновлена: ${r.itemCount} позиций!`);
+  };
+
+  let pendingUpdate = null;
+  async function checkUpdates(silent = false) {
+    const btn = document.getElementById('btn-check-update');
+    if (!silent) toast('Проверяю обновления на GitHub...');
+    const u = await ipc.call('app.checkUpdate');
+    if (u && u.hasUpdate && u.downloadUrl) {
+      pendingUpdate = u;
+      btn.classList.add('btn-primary');
+      btn.innerHTML = `<span>⬇ Обновить v${u.latestVersion}</span>`;
+      btn.title = `Доступна новая версия v${u.latestVersion}. Нажмите для автоматического обновления.`;
+      toast(`Доступно обновление v${u.latestVersion}! Нажмите «Обновить» вверху.`);
+    } else if (!silent) {
+      toast(u?.error ? `Ошибка проверки: ${u.error}` : `Установлена последняя версия (v${u?.currentVersion || '2.3.0'})`);
+    }
+  }
+  document.getElementById('btn-check-update').onclick = async () => {
+    if (pendingUpdate && pendingUpdate.downloadUrl) {
+      toast(`Скачиваю обновление v${pendingUpdate.latestVersion}...`);
+      const r = await ipc.call('app.installUpdate', { downloadUrl: pendingUpdate.downloadUrl });
+      toast(r?.message || 'Запуск обновления...');
+    } else {
+      await checkUpdates(false);
+    }
+  };
+  setTimeout(() => checkUpdates(true), 3000);
+
+  window.addEventListener('keydown', (e) => {
+    if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'r') ipc.call('app.reloadUi');
+  });
+
+  ipc.on('app.toast', (t) => toast(t?.message || String(t)));
+  ipc.on('threat.log', (e) => {
+    const box = document.getElementById('threat-log-box');
+    if (box && e?.line) box.innerHTML = `<div>${e.line}</div>` + box.innerHTML;
+  });
+  ipc.on('threat.vitalsTick', (v) => {
+    const dot = document.getElementById('game-dot');
+    const txt = document.getElementById('game-status-text');
+    if (v.attachedPid > 0) { dot.className = 'dot ok'; txt.textContent = `PoE 2 · PID ${v.attachedPid}`; }
+    else { dot.className = 'dot'; txt.textContent = 'Ожидание PoE 2'; }
+    const hp = document.getElementById('v-hp'); if (hp) hp.textContent = v.hpPct + '%';
+    const bhp = document.getElementById('b-hp'); if (bhp) bhp.style.width = v.hpPct + '%';
+    const mp = document.getElementById('v-mp'); if (mp) mp.textContent = v.manaPct + '%';
+    const bmp = document.getElementById('b-mp'); if (bmp) bmp.style.width = v.manaPct + '%';
+    const th = document.getElementById('v-th'); if (th) th.textContent = v.threatCount;
+  });
+
+  // Boot
+  state.init = await ipc.call('app.init');
+  state.uiMode = state.init.config?.appearance?.uiMode || 'simple';
+  syncModeButtons();
+  const mt = state.init.config?.appearance?.mainTheme || 'obsidian-brass';
+  document.getElementById('theme-css').href = `./themes/${mt}/main.css`;
+  const eco = state.init.economy;
+  if (eco) document.getElementById('league-ticker').textContent = `${eco.league} · 1 div = ${Math.round(eco.divineToChaos * 10) / 10} c = ${Math.round(eco.divineToExalted)} ex`;
+  if (state.init.hotkeyConflicts?.length) {
+    toast('Внимание — конфликт хоткеев: ' + state.init.hotkeyConflicts.join(', '));
+  }
+  renderDock();
+  renderActiveModule();
+})();

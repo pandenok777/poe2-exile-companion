@@ -1,0 +1,18 @@
+{
+  "id": "compact-hud",
+  "name": "Компактный HUD (быстрый фарм)",
+  "author": "Exile Companion",
+  "targets": ["popup", "hud"],
+  "previewColors": ["#090A0C", "#121418", "#F59E0B", "#F3F4F6"],
+  "hud": {
+    "bgHex": "#090A0C",
+    "borderHex": "#333842",
+    "textHex": "#F3F4F6",
+    "mutedHex": "#9CA3AF",
+    "okHex": "#10B981",
+    "warnHex": "#F59E0B",
+    "dangerHex": "#EF4444",
+    "cornerRadiusPx": 2,
+    "fontFamily": "Consolas"
+  }
+}

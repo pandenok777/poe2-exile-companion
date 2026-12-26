@@ -1,0 +1,12 @@
+@import url('../obsidian-brass/popup.css');
+:root {
+  --pc-bg: rgba(11, 17, 26, 0.94);
+  --pc-surface: #121C2B;
+  --pc-border: #3B6B8C;
+  --pc-accent: #7DD3FC;
+  --pc-text: #E6F1FA;
+  --pc-muted: #8CA3BC;
+  --pc-ok: #34D399;
+}
+.pc-card { border-radius: 10px; overflow: hidden; }
+.pc-card::before, .pc-card::after { display: none; }

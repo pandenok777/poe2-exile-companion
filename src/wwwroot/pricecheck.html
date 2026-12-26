@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <title>Price Checker</title>
+  <link rel="stylesheet" href="./fonts/fonts.css" />
+  <link id="popup-skin-css" rel="stylesheet" href="./themes/tactical-graphite/popup.css" />
+  <style>
+    .pc-head { user-select: none; -webkit-user-select: none; cursor: grab; }
+    .cur-ico { width: 18px; height: 18px; vertical-align: -3px; margin-left: 4px; object-fit: contain; }
+    .cur-ico-sm { width: 14px; height: 14px; vertical-align: -2px; margin-left: 3px; object-fit: contain; }
+    .pc-danger-box { border: 1px solid rgba(248,113,113,0.6); background: rgba(248,113,113,0.14); color: #FECACA; padding: 6px 9px; border-radius: 4px; font-size: 11.5px; }
+    .pc-filter-bar { display: flex; gap: 5px; flex-wrap: wrap; padding: 6px 12px; border-bottom: 1px solid rgba(255,255,255,0.07); background: rgba(0,0,0,0.22); align-items: center; }
+    .pc-mini-inp { width: 42px; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.15); color: var(--pc-text); font-family: 'JetBrains Mono', monospace; font-size: 11px; padding: 2px 4px; border-radius: 3px; text-align: center; }
+    .pc-mini-sel { background: rgba(0,0,0,0.45); border: 1px solid rgba(255,255,255,0.15); color: var(--pc-text); font-size: 11px; padding: 2px 4px; border-radius: 3px; }
+    .pc-hist { display: flex; gap: 5px; flex-wrap: wrap; }
+    .pc-bucket { font-family: 'JetBrains Mono', monospace; font-size: 11px; padding: 2px 6px; border-radius: 4px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); color: var(--pc-text); }
+    .pc-section-lbl { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--pc-muted); margin-top: 2px; }
+    .pc-smart-box { border: 1px solid rgba(229,192,123,0.45); background: rgba(229,192,123,0.08); padding: 6px 8px; border-radius: 4px; }
+    .pc-smart-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11.5px; padding: 2px 0; color: var(--pc-accent); font-weight: 600; cursor: pointer; }
+    .pc-mod { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11.5px; padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
+    .pc-mod.danger { color: #FCA5A5; }
+    .pc-mod.unmatched { opacity: 0.48; }
+    .pc-unmatched-tag { font-size: 9.5px; color: #F59E0B; border: 1px solid rgba(245,158,11,0.35); border-radius: 3px; padding: 0 4px; margin-left: 4px; white-space: nowrap; }
+    .pc-grade { font-size: 9px; font-weight: 700; border-radius: 3px; padding: 1px 4px; margin-left: 4px; white-space: nowrap; text-transform: uppercase; }
+    .pc-grade.top { background: rgba(52,211,153,0.16); color: #34D399; border: 1px solid rgba(52,211,153,0.4); }
+    .pc-grade.rune { background: rgba(96,165,250,0.16); color: #60A5FA; border: 1px solid rgba(96,165,250,0.4); }
+    .pc-grade.low { background: rgba(248,113,113,0.12); color: #FCA5A5; border: 1px solid rgba(248,113,113,0.3); }
+    .pc-impact { font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: 700; border-radius: 3px; padding: 1px 5px; margin-left: 4px; white-space: nowrap; }
+    .pc-impact.pos { background: rgba(52,211,153,0.2); color: #34D399; }
+    .pc-impact.neg { background: rgba(248,113,113,0.2); color: #FCA5A5; }
+    .pc-impact.zero { background: rgba(255,255,255,0.06); color: var(--pc-muted); }
+    .pc-listings-box { border: 1px solid rgba(255,255,255,0.08); background: rgba(0,0,0,0.22); border-radius: 4px; padding: 5px 8px; }
+    .pc-stack-line { font-size: 11px; color: var(--pc-accent); font-family: 'JetBrains Mono', monospace; margin-top: 2px; }
+    .pc-chance-box { border: 1px solid rgba(229,192,123,0.45); background: rgba(229,192,123,0.07); padding: 7px 9px; border-radius: 4px; }
+    .pc-chance-title { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--pc-accent); margin-bottom: 4px; }
+    .pc-chance-row { display: flex; justify-content: space-between; align-items: center; padding: 2px 0; border-bottom: 1px dashed rgba(255,255,255,0.07); font-size: 11.5px; }
+    .pc-chance-row:last-child { border-bottom: none; }
+    .pc-chance-no { opacity: 0.5; text-decoration: line-through; }
+  </style>
+</head>
+<body>
+  <div class="pc-card">
+    <div class="pc-rarity-bar" id="pc-rarity-bar"></div>
+    <div class="pc-head" id="pc-head" title="Зажмите ЛКМ и перетащите окно">
+      <div>
+        <div class="pc-name" data-pc-title>Загрузка предмета...</div>
+        <div class="pc-base" data-pc-base>—</div>
+        <div class="pc-badges" data-pc-badges></div>
+      </div>
+      <div style="display:flex;gap:4px">
+        <button class="pc-btn" id="pc-btn-reset" title="Сбросить позицию к курсору">⌖</button>
+        <button class="pc-btn" data-pc-btn-close title="Закрыть (Esc)">✕</button>
+      </div>
+    </div>
+
+    <div class="pc-price-box">
+      <div>
+        <div class="pc-price-label" id="pc-lbl-left">Рынок</div>
+        <div class="pc-price-val" data-pc-market>—</div>
+        <div class="pc-stack-line" id="pc-stack-total" style="display:none"></div>
+      </div>
+      <div>
+        <div class="pc-price-label" id="pc-lbl-right">Быстро (-15%)</div>
+        <div class="pc-price-fast" data-pc-fast>—</div>
+      </div>
+      <div class="pc-liq" data-pc-liq>Анализ...</div>
+    </div>
+
+    <div class="pc-filter-bar" id="pc-filter-bar">
+      <label style="font-size:10.5px;color:var(--pc-muted)">ilvl≥<input class="pc-mini-inp" id="f-ilvl" type="number" placeholder="—"/></label>
+      <label style="font-size:10.5px;color:var(--pc-muted)">S≥<input class="pc-mini-inp" id="f-sock" type="number" placeholder="—"/></label>
+      <label style="font-size:10.5px;color:var(--pc-muted)" id="f-uses-wrap">Исп≥<input class="pc-mini-inp" id="f-uses" type="number" placeholder="—"/></label>
+      <select class="pc-mini-sel" id="f-base" title="Искать по точной базе или по всему классу предмета">
+        <option value="exact">База: Точная</option>
+        <option value="class">База: Класс</option>
+      </select>
+      <select class="pc-mini-sel" id="f-corr" title="Осквернение">
+        <option value="any">Оскв: Любое</option>
+        <option value="false">Не оскв.</option>
+        <option value="true">Осквернено</option>
+      </select>
+      <select class="pc-mini-sel" id="f-status" title="Тип торговли">
+        <option value="securable">Выкуп</option>
+        <option value="online">Все онлайн</option>
+      </select>
+    </div>
+
+    <div class="pc-body">
+      <div id="pc-danger-host"></div>
+      <div id="pc-chance-host"></div>
+      <div id="pc-listings-host"></div>
+      <div id="pc-hist-host"></div>
+      <div id="pc-smart-host"></div>
+      <div id="pc-mods-host"></div>
+    </div>
+
+    <div class="pc-foot">
+      <button class="pc-btn primary" data-pc-btn-trade>Trade2</button>
+      <button class="pc-btn" data-pc-btn-recheck>↻ Пересчитать</button>
+      <button class="pc-btn" id="pc-btn-analyze" title="Рассчитать вклад каждого выбранного мода в цену (3–4 запроса)">📊 Анализ</button>
+      <button class="pc-btn" id="pc-btn-wiki" title="Открыть на PoE2DB (Alt+W)">Wiki</button>
+      <button class="pc-btn" data-pc-btn-pin>Закрепить</button>
+    </div>
+  </div>
+
+  <script src="./core/ipc.js"></script>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const skin = params.get('skin') || 'tactical-graphite';
+    document.getElementById('popup-skin-css').href = `./themes/${skin}/popup.css?v=${Date.now()}`;
+
+    let currentTradeUrl = '';
+    let currentWikiUrl = '';
+    let pinned = false;
+
+    function curIconHtml(curKey, small = false) {
+      if (!curKey) return '';
+      const valid = ['div', 'c', 'ex', 'mirror', 'vaal', 'alch'];
+      const k = valid.includes(curKey) ? curKey : 'ex';
+      return `<img class="${small ? 'cur-ico-sm' : 'cur-ico'}" src="./icons/currency/${k}.webp" alt="${k}" title="${k}"/>`;
+    }
+
+    document.getElementById('pc-head').addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target.closest('button')) return;
+      e.preventDefault();
+      pinned = true;
+      document.querySelector('[data-pc-btn-pin]').textContent = 'Открепить';
+      window.ExileIpc.call('pricecheck.dragStart');
+    });
+
+    function renderResult(res) {
+      const it = res.item || {};
+      const opts = res.appliedFilters || {};
+      const isChance = res.source === 'chance';
+      document.getElementById('pc-rarity-bar').className = 'pc-rarity-bar ' + (it.rarity || 'Rare');
+      document.querySelector('[data-pc-title]').textContent = it.name || it.baseType || 'Предмет';
+      document.querySelector('[data-pc-base]').textContent = it.canonicalBaseEn && it.canonicalBaseEn !== it.baseType ? `${it.baseType} (${it.canonicalBaseEn})` : (it.baseType || '');
+      document.getElementById('pc-lbl-left').textContent = isChance ? 'Сфера удачи (макс.)' : 'Рынок';
+      document.getElementById('pc-lbl-right').textContent = isChance ? 'Ценность базы' : 'Быстро (-15%)';
+
+      document.querySelector('[data-pc-market]').innerHTML = `${res.marketPriceText || '—'}${curIconHtml(res.marketCurrencyKey)}`;
+      document.querySelector('[data-pc-fast]').innerHTML = `${res.fastSalePriceText || '—'}${curIconHtml(res.fastSaleCurrencyKey)}`;
+      const stEl = document.getElementById('pc-stack-total');
+      if (res.stackTotalText && it.stackSize > 1) {
+        stEl.style.display = '';
+        stEl.innerHTML = `Стак ×${it.stackSize}: <b>${res.stackTotalText}</b>${curIconHtml(res.stackTotalCurrencyKey, true)}`;
+      } else {
+        stEl.style.display = 'none';
+      }
+      const filterInfo = res.source === 'trade2' ? ` · Фильтров: ${res.activeFilterCount || 0}` : '';
+      document.querySelector('[data-pc-liq]').textContent = (res.liquidityBadge || '') + filterInfo;
+      currentTradeUrl = res.tradeUrl || '';
+      currentWikiUrl = res.wikiUrl || '';
+
+      document.getElementById('f-ilvl').value = opts.minIlvl ?? '';
+      document.getElementById('f-sock').value = opts.minSockets ?? '';
+      document.getElementById('f-uses').value = opts.minUses ?? '';
+      document.getElementById('f-uses-wrap').style.display = it.usesRemaining > 0 ? '' : 'none';
+      const baseSel = document.getElementById('f-base');
+      baseSel.style.display = it.tradeCategory ? '' : 'none';
+      baseSel.value = opts.exactBase === false ? 'class' : 'exact';
+      document.getElementById('f-corr').value = opts.corrupted || 'any';
+      document.getElementById('f-status').value = opts.tradeStatus || 'securable';
+
+      const badges = [];
+      if (it.waystoneTier > 0) badges.push(`<span class="pc-badge">T${it.waystoneTier}</span>`);
+      if (it.usesRemaining > 0) badges.push(`<span class="pc-badge">Исп: ${it.usesRemaining}</span>`);
+      if (it.gemLevel > 0) badges.push(`<span class="pc-badge">Ур. ${it.gemLevel}</span>`);
+      if (it.stackSize > 1) badges.push(`<span class="pc-badge">×${it.stackSize}</span>`);
+      if (it.itemLevel) badges.push(`<span class="pc-badge">ilvl ${it.itemLevel}</span>`);
+      if (it.quality > 0) badges.push(`<span class="pc-badge">Q+${it.quality}%</span>`);
+      if (it.totalDps > 0) badges.push(`<span class="pc-badge">DPS ${it.totalDps} (p:${it.physDps})</span>`);
+      if (it.sockets > 0) badges.push(`<span class="pc-badge">${it.sockets}S</span>`);
+      if (it.corrupted) badges.push(`<span class="pc-badge corrupt">ОСКВ</span>`);
+      document.querySelector('[data-pc-badges]').innerHTML = badges.join('');
+
+      // Dangerous Waystone Mod Warnings!
+      const dHost = document.getElementById('pc-danger-host');
+      const dangers = it.dangerousModWarnings || [];
+      dHost.innerHTML = dangers.length > 0
+        ? `<div class="pc-danger-box"><b>⚠ Опасные моды карты (${dangers.length}):</b><br/>${dangers.join('<br/>')}</div>`
+        : '';
+
+      // Orb of Chance outcomes
+      const chHost = document.getElementById('pc-chance-host');
+      if (res.chanceOutcomes && res.chanceOutcomes.length > 0) {
+        chHost.innerHTML = `
+          <div class="pc-chance-box">
+            <div class="pc-chance-title">Сфера удачи (Orb of Chance) → возможные уники:</div>
+            ${res.chanceOutcomes.map(o => `
+              <div class="pc-chance-row ${o.isChanceable ? '' : 'pc-chance-no'}">
+                <span>${o.uniqueNameRu}${o.uniqueNameRu !== o.uniqueNameEn ? ` <small style="color:var(--pc-muted)">(${o.uniqueNameEn})</small>` : ''}</span>
+                <span style="font-family:'JetBrains Mono',monospace;color:var(--pc-accent);font-weight:700">${o.priceText}${curIconHtml(o.currencyKey, true)}</span>
+              </div>`).join('')}
+          </div>`;
+      } else if (isChance) {
+        chHost.innerHTML = `<div class="pc-chance-box"><div class="pc-chance-title">Сфера удачи</div><div style="font-size:11.5px;color:var(--pc-muted)">На эту базу нет известных уников для Сферы удачи.</div></div>`;
+      } else {
+        chHost.innerHTML = '';
+      }
+
+      // Smart Aggregate Key Stats with editable min!
+      const smHost = document.getElementById('pc-smart-host');
+      const smarts = it.smartStats || [];
+      smHost.innerHTML = smarts.length > 0 ? `
+        <div class="pc-smart-box">
+          <div class="pc-chance-title" style="margin-bottom:3px">Ключевые свойства (умный поиск):</div>
+          ${smarts.map(s => `
+            <div class="pc-smart-row">
+              <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
+                <input type="checkbox" ${s.selected ? 'checked' : ''} data-smart-key="${s.key}" />
+                <span>${s.label}</span>
+              </label>
+              <input class="pc-mini-inp" type="number" data-smart-min="${s.key}" value="${s.minValue}" title="Мин. порог поиска"/>
+            </div>`).join('')}
+        </div>` : '';
+
+      // Exact individual mods with editable min + ValueGrade badges + Leave-One-Out Impact!
+      const modsHost = document.getElementById('pc-mods-host');
+      const mods = it.mods || [];
+      modsHost.innerHTML = mods.length > 0 ? `<div class="pc-section-lbl">Точные свойства предмета:</div>` + mods.map((m, i) => {
+        const hasId = !!(m.statId && m.statId.length > 0);
+        const gradeBadge = m.valueGrade === 'top' ? '<span class="pc-grade top">ТОП</span>'
+          : m.valueGrade === 'rune' ? '<span class="pc-grade rune">РУНА</span>'
+          : m.valueGrade === 'low' ? '<span class="pc-grade low">НИЗ</span>' : '';
+        const impBadge = m.impactText
+          ? `<span class="pc-impact ${m.impactText.startsWith('+') ? 'pos' : m.impactText.startsWith('-') ? 'neg' : 'zero'}">${m.impactText}</span>` : '';
+        return `
+        <div class="pc-mod ${m.isDangerous ? 'danger' : ''} ${hasId ? '' : 'unmatched'}">
+          <label style="display:flex;align-items:center;gap:6px;cursor:${hasId ? 'pointer' : 'not-allowed'};flex:1">
+            <input type="checkbox" ${m.selected && hasId ? 'checked' : ''} ${hasId ? '' : 'disabled'} data-mod-idx="${i}" />
+            ${m.tierBadge ? `<span class="pc-tier">${m.tierBadge}</span>` : ''}
+            <span>${m.rawText}${gradeBadge}${impBadge}${hasId ? '' : '<span class="pc-unmatched-tag">нет в Trade2</span>'}</span>
+          </label>
+          ${hasId && m.minValue != null ? `<input class="pc-mini-inp" type="number" data-mod-min="${i}" value="${m.minValue}" title="Мин. значение"/>` : ''}
+        </div>`;
+      }).join('') : '';
+
+      // Top listings IMMEDIATELY visible at top (no scrolling needed!)
+      const listHost = document.getElementById('pc-listings-host');
+      const listings = res.listings || [];
+      listHost.innerHTML = listings.length > 0 ? `
+        <div class="pc-listings-box">
+          <div class="pc-section-lbl" style="margin-bottom:3px">Лоты на Trade2 (уникальные продавцы):</div>
+          <table class="pc-listings"><tbody>
+            ${listings.map(l => `
+              <tr>
+                <td style="color:var(--pc-accent);font-weight:700">${l.priceText}${curIconHtml(l.currencyKey, true)}</td>
+                <td style="color:var(--pc-muted);max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${l.account || ''}</td>
+                <td style="color:var(--pc-muted)">${l.ageText}</td>
+                <td style="text-align:right;color:var(--pc-ok)">${l.tradeType}</td>
+              </tr>`).join('')}
+          </tbody></table>
+        </div>` : '';
+
+      // Price distribution histogram
+      const histHost = document.getElementById('pc-hist-host');
+      const hist = res.histogram || [];
+      histHost.innerHTML = hist.length > 0 ? `
+        <div class="pc-hist">${hist.map(b => `<span class="pc-bucket">${b.priceText}${curIconHtml(b.currencyKey, true)} <b style="color:var(--pc-muted)">×${b.count}</b></span>`).join('')}</div>` : '';
+    }
+
+    window.ExileIpc.on('pricecheck.result', renderResult);
+    document.getElementById('pc-btn-reset').onclick = () => window.ExileIpc.call('pricecheck.resetPos');
+    document.getElementById('pc-btn-analyze').onclick = () => {
+      document.querySelector('[data-pc-liq]').textContent = 'Анализ вклада модов (Leave-One-Out)...';
+      window.ExileIpc.call('pricecheck.analyzeMods');
+    };
+    document.getElementById('pc-btn-wiki').onclick = () => currentWikiUrl && window.ExileIpc.call('pricecheck.openTradeUrl', { url: currentWikiUrl });
+    document.querySelector('[data-pc-btn-close]').onclick = () => window.ExileIpc.call('pricecheck.closeOverlay');
+    document.querySelector('[data-pc-btn-trade]').onclick = () => currentTradeUrl && window.ExileIpc.call('pricecheck.openTradeUrl', { url: currentTradeUrl });
+    document.querySelector('[data-pc-btn-recheck]').onclick = () => {
+      const smartStates = [...document.querySelectorAll('[data-smart-key]')].map(cb => {
+        const minInp = document.querySelector(`[data-smart-min="${cb.dataset.smartKey}"]`);
+        return { key: cb.dataset.smartKey, selected: cb.checked, min: minInp ? +minInp.value : 0 };
+      });
+      const modStates = [...document.querySelectorAll('[data-mod-idx]')].map(cb => {
+        const minInp = document.querySelector(`[data-mod-min="${cb.dataset.modIdx}"]`);
+        return { idx: +cb.dataset.modIdx, selected: cb.checked, min: minInp && minInp.value !== '' ? +minInp.value : null };
+      });
+      const fIlvl = document.getElementById('f-ilvl').value;
+      const fSock = document.getElementById('f-sock').value;
+      const fUses = document.getElementById('f-uses').value;
+      document.querySelector('[data-pc-liq]').textContent = 'Пересчёт на Trade2...';
+      window.ExileIpc.call('pricecheck.recheck', {
+        smartStates, modStates,
+        filters: {
+          minIlvl: fIlvl !== '' ? +fIlvl : null,
+          minSockets: fSock !== '' ? +fSock : null,
+          minUses: fUses !== '' ? +fUses : null,
+          corrupted: document.getElementById('f-corr').value,
+          tradeStatus: document.getElementById('f-status').value,
+          exactBase: document.getElementById('f-base').value !== 'class'
+        }
+      });
+    };
+    document.querySelector('[data-pc-btn-pin]').onclick = (e) => {
+      pinned = !pinned;
+      e.target.textContent = pinned ? 'Открепить' : 'Закрепить';
+      window.ExileIpc.call('pricecheck.setPinned', { pinned });
+    };
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.ExileIpc.call('pricecheck.closeOverlay'); });
+  </script>
+</body>
+</html>
