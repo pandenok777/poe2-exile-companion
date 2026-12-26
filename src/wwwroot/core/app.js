@@ -1127,6 +1127,7 @@
         </div>
         <div class="row">
           <button class="btn btn-primary" id="al-scan-now">Сканировать сейчас (Alt+A)</button>
+          <button class="btn" id="al-dump-off" title="Сохранить кандидаты оффсетов окна Ритуала в data/ritual_offsets_dump.txt">🔍 Дамп оффсетов</button>
           <button class="btn" id="al-preview">Показать оверлей</button>
           <button class="btn" id="al-hide">Скрыть оверлей</button>
         </div>
@@ -1222,6 +1223,11 @@
       const r = await ipc.call('altar.scanNow');
       toast(`Найдено ценных наград: ${r.count || 0}`);
       renderAltarScanner(host);
+    };
+    document.getElementById('al-dump-off').onclick = async () => {
+      toast('Снимаю дамп оффсетов Ритуала...');
+      const r = await ipc.call('altar.dumpRitualOffsets');
+      toast(r.ok ? `Готово! Строк: ${r.lines} → data/ritual_offsets_dump.txt` : (r.message || 'Ошибка'));
     };
     document.getElementById('al-preview').onclick = () => ipc.call('altar.toggleOverlayPreview');
     document.getElementById('al-hide').onclick = () => ipc.call('altar.hideOverlay');

@@ -100,6 +100,115 @@ public sealed class GameMemory : IDisposable
 
     public bool IsProcessAlive() => Attached && GetExitCodeProcess(_handle, out uint code) && code == 259;
 
+    public bool ReadBytesRaw(long addr, byte[] buf, out int read) => ReadProcessMemory(_handle, addr, buf, buf.Length, out read);
+    public long ReadPtrRaw(long addr)
+    {
+        var b = new byte[8];
+        return addr > 0x10000 && ReadProcessMemory(_handle, addr, b, 8, out int r) && r == 8 ? BitConverter.ToInt64(b, 0) : 0;
+    }
+    public int ReadInt32Raw(long addr)
+    {
+        var b = new byte[4];
+        return addr > 0x10000 && ReadProcessMemory(_handle, addr, b, 4, out int r) && r == 4 ? BitConverter.ToInt32(b, 0) : 0;
+    }
+    public string ReadUtf16Raw(long addr, int maxChars = 64)
+    {
+        if (addr <= 0x10000) return "";
+        var b = new byte[maxChars * 2];
+        if (!ReadProcessMemory(_handle, addr, b, b.Length, out int r) || r < 2) return "";
+        int end = 0;
+        while (end + 1 < r && (b[end] != 0 || b[end + 1] != 0)) end += 2;
+        return end > 0 ? Encoding.Unicode.GetString(b, 0, end) : "";
+    }
+    public string DumpRitualOffsetsCandidateReport()
+    {
+        Attach();
+        var sb = new StringBuilder();
+        sb.AppendLine($"=== ExileCompanion Ritual Offset Dump ({DateTime.Now:yyyy-MM-dd HH:mm:ss}) ===");
+        sb.AppendLine($"PID={ProcessId} Attached={Attached} GameState=0x{_gameState:X} Status={Status}");
+        if (!Attached || _gameState == 0) return sb.ToString();
+
+        var needles = new[] { "Дары", "дани", "Поднести", "Ritual", "Favours", "Tribute", "Defer", "Reroll", "Inventory" };
+        bool IsHeapPtr(long p) => p > 0x10000000000 && p < 0x7FFFFFFFFFFF;
+        bool IsAsciiOrRu(string s) => s.Length >= 3 && s.Length <= 40 && s.All(c => c >= 32 && c != 0xFFFD);
+
+        sb.AppendLine("\n--- Scan InGameState [0x000..0x480] for pointers containing UI/Ritual text or valid child vectors ---");
+        var buf = new byte[0x480];
+        if (ReadProcessMemory(_handle, _gameState, buf, buf.Length, out int rd) && rd >= 0x100)
+        {
+            for (int off = 0; off < rd - 8; off += 8)
+            {
+                long p = BitConverter.ToInt64(buf, off);
+                if (!IsHeapPtr(p)) continue;
+
+                // Read first 0x120 bytes of candidate object
+                var childBuf = new byte[0x120];
+                if (!ReadProcessMemory(_handle, p, childBuf, childBuf.Length, out int cr) || cr < 0x80) continue;
+
+                // Check direct UTF-16 string pointers & small inline strings
+                string hitStr = "";
+                for (int co = 0; co < cr - 16; co += 8)
+                {
+                    long sp = BitConverter.ToInt64(childBuf, co);
+                    if (IsHeapPtr(sp))
+                    {
+                        var st = ReadUtf16Raw(sp, 28);
+                        if (IsAsciiOrRu(st) && needles.Any(n => st.Contains(n, StringComparison.OrdinalIgnoreCase)))
+                        { hitStr = $"[+0x{co:X}]='{st}'"; break; }
+                    }
+                }
+
+                // Check if it looks like a UI root with StdVector children (begin < end, diff divisible by 8, count 1..200)
+                var vecHits = new List<string>();
+                for (int vo = 0x20; vo < cr - 16; vo += 8)
+                {
+                    long beg = BitConverter.ToInt64(childBuf, vo);
+                    long end = BitConverter.ToInt64(childBuf, vo + 8);
+                    long diff = end - beg;
+                    if (IsHeapPtr(beg) && IsHeapPtr(end) && diff >= 8 && diff <= 200 * 8 && diff % 8 == 0)
+                        vecHits.Add($"vec+0x{vo:X}({diff / 8})");
+                }
+
+                if (hitStr.Length > 0 || vecHits.Count >= 2)
+                {
+                    sb.AppendLine($"  IGS+0x{off:X3} ({off}) -> 0x{p:X} {hitStr} {string.Join(" ", vecHits.Take(6))}");
+                }
+            }
+        }
+
+        // Also inspect InGameState -> AreaInstance +0x0..0x900 for server/ritual vectors
+        long areaPtr = ReadPtrRaw(_gameState + _o.InGameState_AreaInstance);
+        sb.AppendLine($"\n--- AreaInstance=0x{areaPtr:X} (off=0x{_o.InGameState_AreaInstance:X}/{_o.InGameState_AreaInstance}) ---");
+        if (IsHeapPtr(areaPtr))
+        {
+            var abuf = new byte[0x900];
+            if (ReadProcessMemory(_handle, areaPtr, abuf, abuf.Length, out int ar) && ar >= 0x400)
+            {
+                for (int off = 0x200; off < ar - 16; off += 8)
+                {
+                    long p = BitConverter.ToInt64(abuf, off);
+                    if (!IsHeapPtr(p)) continue;
+                    // Look for Ritual-like strings one hop inside
+                    var objBuf = new byte[0x100];
+                    if (!ReadProcessMemory(_handle, p, objBuf, objBuf.Length, out int or1) || or1 < 0x80) continue;
+                    for (int co = 0; co < or1 - 8; co += 8)
+                    {
+                        long sp = BitConverter.ToInt64(objBuf, co);
+                        if (!IsHeapPtr(sp)) continue;
+                        var st = ReadUtf16Raw(sp, 32);
+                        if (IsAsciiOrRu(st) && (st.Contains("Ritual", StringComparison.OrdinalIgnoreCase) || st.Contains("Favour", StringComparison.OrdinalIgnoreCase) || st.Contains("Дары") || st.Contains("дани")))
+                        {
+                            sb.AppendLine($"  Area+0x{off:X3} ({off}) -> 0x{p:X} [+0x{co:X}]='{st}'");
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        return sb.ToString();
+    }
+
     public void Attach()
     {
         if (Attached && IsProcessAlive() && _gameState != 0) return;

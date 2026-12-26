@@ -109,6 +109,25 @@ public sealed class AltarScannerModule : ICompanionModule
             return new { ok = true, count = items.Count, items };
         });
 
+        ipc.Register("altar.dumpRitualOffsets", (_, _) =>
+        {
+            if (!_ctx.IsAdmin)
+                return Task.FromResult<object?>(new { ok = false, message = "Нужны права Администратора!" });
+            try
+            {
+                var offsets = Offsets.Load(_ctx.Config.OffsetsPath);
+                using var mem = new GameMemory(offsets);
+                var report = mem.DumpRitualOffsetsCandidateReport();
+                var outPath = Path.Combine(_ctx.Config.DataDir, "ritual_offsets_dump.txt");
+                File.WriteAllText(outPath, report, Encoding.UTF8);
+                return Task.FromResult<object?>(new { ok = true, path = outPath, lines = report.Split('\n').Length, message = "Дамп сохранён в data/ritual_offsets_dump.txt" });
+            }
+            catch (Exception ex)
+            {
+                return Task.FromResult<object?>(new { ok = false, message = $"Ошибка дампа: {ex.Message}" });
+            }
+        });
+
         ipc.Register("altar.toggleOverlayPreview", (_, _) =>
         {
             _pinnedPreview = true;
