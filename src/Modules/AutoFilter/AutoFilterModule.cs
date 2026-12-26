@@ -348,18 +348,51 @@ public sealed class AutoFilterModule : ICompanionModule
             WriteMatrixItemRule($"Matrix [{matCatId}/{tierName}]: {it.BaseType} ({it.PriceChaos:0.##} c)", it.BaseType, stTier, dm, customSnd, show);
         }
 
-        // 4. Dynamic Uniques with MAX(Price) protection for multi-unique base types (strictly validated against live GGG BaseTypes!)
+        // 4. Dynamic Uniques — driven by Matrix 14x3 (MAX price per baseType protects multi-unique bases like Heavy Belt -> Headhunter!)
+        var uMat = mat?["uniques"]?.AsObject();
+        var uExp = uMat?["expensive"]?.AsObject();
+        var uMed = uMat?["medium"]?.AsObject();
+        var uLow = uMat?["cheap"]?.AsObject();
+        double uExpMin = uExp?["minValue"]?.GetValue<double>() ?? 25.0;
+        double uMedMin = uMed?["minValue"]?.GetValue<double>() ?? 5.0;
+        bool uExpShow = uExp?["show"]?.GetValue<bool>() ?? true;
+        bool uMedShow = uMed?["show"]?.GetValue<bool>() ?? true;
+        bool uLowShow = uLow?["show"]?.GetValue<bool>() ?? false;
+
         var uniquesByBase = eco.Items.Where(i => i.IsUnique && IsValidBase(i.BaseType))
             .GroupBy(i => i.BaseType, StringComparer.OrdinalIgnoreCase)
-            .Select(g => (BaseType: g.Key, MaxDiv: g.Max(x => x.PriceDivine), MaxChaos: g.Max(x => x.PriceChaos)))
+            .Select(g => (BaseType: g.Key, MaxChaos: g.Max(x => x.PriceChaos)))
             .ToList();
 
-        var uniqS = uniquesByBase.Where(u => u.MaxDiv >= sDiv).Select(u => u.BaseType).ToList();
-        var uniqA = uniquesByBase.Where(u => u.MaxDiv < sDiv && u.MaxChaos >= aChaos).Select(u => u.BaseType).ToList();
-        if (uniqS.Count > 0)
-            WriteShowBlock("High-Value Uniques (MAX price per base)", new[] { "Rarity Unique", $"BaseType == {string.Join(" ", uniqS.Select(x => $"\"{x}\""))}" }, "S", true);
-        if (uniqA.Count > 0)
-            WriteShowBlock("Mid-Value Uniques", new[] { "Rarity Unique", $"BaseType == {string.Join(" ", uniqA.Select(x => $"\"{x}\""))}" }, "A", true);
+        var uniqExp = uniquesByBase.Where(u => u.MaxChaos >= uExpMin).Select(u => u.BaseType).ToList();
+        var uniqMed = uniquesByBase.Where(u => u.MaxChaos < uExpMin && u.MaxChaos >= uMedMin).Select(u => u.BaseType).ToList();
+        var uniqLow = uniquesByBase.Where(u => u.MaxChaos < uMedMin).Select(u => u.BaseType).ToList();
+
+        void WriteUniqueGroup(string label, List<string> bases, JsonObject? node, bool showDefault, string stDefault)
+        {
+            if (bases.Count == 0) return;
+            bool show = node?["show"]?.GetValue<bool>() ?? showDefault;
+            string st = node?["styleTier"]?.GetValue<string>() ?? stDefault;
+            string dm = node?["displayMode"]?.GetValue<string>() ?? "normal";
+            string snd = node?["soundFile"]?.GetValue<string>() ?? "";
+            if (show)
+            {
+                WriteShowBlock(label, new[] { "Rarity Unique", $"BaseType == {string.Join(" ", bases.Select(x => $"\"{x}\""))}" }, st, true);
+            }
+            else
+            {
+                sb.AppendLine($"# Hide {label}");
+                sb.AppendLine("Hide");
+                sb.AppendLine("    Rarity Unique");
+                sb.AppendLine($"    BaseType == {string.Join(" ", bases.Select(x => $"\"{x}\""))}");
+                sb.AppendLine("    SetFontSize 18");
+                sb.AppendLine("    DisableDropSound");
+                sb.AppendLine();
+            }
+        }
+        WriteUniqueGroup($"High-Value Uniques (>= {uExpMin} c, MAX per base)", uniqExp, uExp, uExpShow, "S");
+        WriteUniqueGroup($"Mid-Value Uniques (>= {uMedMin} c, MAX per base)", uniqMed, uMed, uMedShow, "A");
+        WriteUniqueGroup("Low-Value Uniques (explicitly hidden from Catch-All)", uniqLow, uLow, uLowShow, "C");
 
         // 5. Smart White Bases (2 thresholds: minChanceUniqueDiv AND minBaseValueChaos!)
         var wb = profile["whiteBases"]!.AsObject();
@@ -395,10 +428,30 @@ public sealed class AutoFilterModule : ICompanionModule
         if (ml["highlightSekhemas"]?.GetValue<bool>() ?? false)
             WriteShowBlock("Sekhemas Relics & Barya", new[] { "Class == \"Relics\" \"Trial Coins\"" }, "S", true);
 
-        // 7. Rares (UnidentifiedItemTier)
+        // 7. Rares (UnidentifiedItemTier — explicitly hide low-tier unidentified rares so they don't fall into Catch-All!)
         var rares = profile["rares"]!.AsObject();
         int minUnid = rares["minUnidentifiedTier"]?.GetValue<int>() ?? 4;
-        WriteShowBlock($"High-Tier Unidentified Rares (>= Tier {minUnid})", new[] { "Rarity Rare", $"UnidentifiedItemTier >= {minUnid}" }, "B", false);
+        var rMat = mat?["rares"]?.AsObject();
+        var rExp = rMat?["expensive"]?.AsObject();
+        var rMed = rMat?["medium"]?.AsObject();
+        bool rExpShow = rExp?["show"]?.GetValue<bool>() ?? true;
+        bool rMedShow = rMed?["show"]?.GetValue<bool>() ?? true;
+        int rExpTier = Math.Clamp((int)(rExp?["minValue"]?.GetValue<double>() ?? 5), 1, 5);
+        int rMedTier = Math.Clamp((int)(rMed?["minValue"]?.GetValue<double>() ?? minUnid), 1, 5);
+
+        if (rExpShow)
+            WriteShowBlock($"Top Unidentified Rares (Tier >= {Math.Max(minUnid, 5)})", new[] { "Rarity Rare", $"UnidentifiedItemTier >= {Math.Max(minUnid, 5)}" }, rExp?["styleTier"]?.GetValue<string>() ?? "A", true);
+        if (rMedShow)
+            WriteShowBlock($"High-Tier Unidentified Rares (Tier >= {minUnid})", new[] { "Rarity Rare", $"UnidentifiedItemTier >= {minUnid}" }, rMed?["styleTier"]?.GetValue<string>() ?? "B", false);
+
+        // Explicitly hide all remaining low-tier unidentified rares (< minUnid) so Catch-All never turns them neon pink!
+        sb.AppendLine($"# Hide Low-Tier Unidentified Rares (< Tier {minUnid})");
+        sb.AppendLine("Hide");
+        sb.AppendLine("    Rarity Rare");
+        sb.AppendLine("    Identified False");
+        sb.AppendLine("    SetFontSize 18");
+        sb.AppendLine("    DisableDropSound");
+        sb.AppendLine();
 
         // 8. Gold (3 configurable tiers by StackSize — ALL visible by default!)
         var goldMat = cfg["categoryMatrix"]?["gold"]?.AsObject();
