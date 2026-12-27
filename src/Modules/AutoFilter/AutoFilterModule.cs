@@ -259,6 +259,10 @@ public sealed class AutoFilterModule : ICompanionModule
         {
             "BaseType == \"Mirror of Kalandra\" \"Hinekora's Lock\" \"Divine Orb\" \"Perfect Jeweller's Orb\" \"Fracturing Orb\""
         }, "S+", true);
+        WriteShowBlock("Wombgifts (Дары утробы — Breach Genesis Tree)", new[]
+        {
+            "BaseType \"Wombgift\""
+        }, "A", true);
 
         // 3. Dynamic Stackables from poe.ninja — DIRECTLY driven by user's Matrix 14x3!
         var th = profile["priceThresholds"]!.AsObject();
@@ -309,12 +313,23 @@ public sealed class AutoFilterModule : ICompanionModule
             if (t["icon"] is JsonObject ic)
                 sb.AppendLine($"    MinimapIcon {ic["size"]} {ic["color"]} {ic["shape"]}");
 
-            var snd = !string.IsNullOrWhiteSpace(customSound) ? customSound : PickSound(styleTier);
-            if (!string.IsNullOrEmpty(snd))
+            if (customSound == "__none__")
             {
-                usedSounds.Add(snd);
-                var flatName = "ec_" + Path.GetFileName(snd);
-                sb.AppendLine($"    CustomAlertSound \"{flatName}\" {volume}");
+                sb.AppendLine("    DisableDropSound");
+            }
+            else if (customSound == "__default__")
+            {
+                // Leave PoE 2 default drop sound untouched
+            }
+            else
+            {
+                var snd = !string.IsNullOrWhiteSpace(customSound) ? customSound : PickSound(styleTier);
+                if (!string.IsNullOrEmpty(snd))
+                {
+                    usedSounds.Add(snd);
+                    var flatName = "ec_" + Path.GetFileName(snd);
+                    sb.AppendLine($"    CustomAlertSound \"{flatName}\" {volume}");
+                }
             }
             sb.AppendLine();
         }
@@ -336,8 +351,11 @@ public sealed class AutoFilterModule : ICompanionModule
 
             JsonObject? chosenNode;
             string tierName;
+            bool forceMediumCurrency = matCatId == "currency" && medMin <= 1.0 &&
+                (it.BaseType.Equals("Chaos Orb", StringComparison.OrdinalIgnoreCase) ||
+                 it.BaseType.Equals("Vaal Orb", StringComparison.OrdinalIgnoreCase));
             if (it.PriceChaos >= expMin) { chosenNode = expNode; tierName = "expensive"; }
-            else if (it.PriceChaos >= medMin) { chosenNode = medNode; tierName = "medium"; }
+            else if (it.PriceChaos >= medMin || forceMediumCurrency) { chosenNode = medNode; tierName = "medium"; }
             else if (it.PriceChaos >= lowMin) { chosenNode = lowNode; tierName = "cheap"; }
             else { chosenNode = null; tierName = "below"; }
 
@@ -580,7 +598,7 @@ public sealed class AutoFilterModule : ICompanionModule
         };
         return new JsonObject
         {
-            ["currency"] = Cat("Валюта (Currency)", "c", Tier(true, 0, "C"), Tier(true, 5, "A"), Tier(true, 25, "S")),
+            ["currency"] = Cat("Валюта (Currency)", "c", Tier(true, 0, "C"), Tier(true, 1, "A"), Tier(true, 25, "S")),
             ["gold"] = Cat("Золото (Gold)", "шт", Tier(true, 1, "C"), Tier(true, 500, "B"), Tier(true, 2000, "A")),
             ["uniques"] = Cat("Уникальные (Uniques)", "c", Tier(false, 0, "C"), Tier(true, 5, "A"), Tier(true, 25, "S")),
             ["rares"] = Cat("Редкие вещи (Rare)", "ilvl", Tier(false, 0, "C"), Tier(true, 78, "B"), Tier(true, 82, "A")),

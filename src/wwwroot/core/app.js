@@ -409,7 +409,7 @@
         const lbl = `${cat.name} (${tLbl})`;
         const lk = `${row.styleTier}|${row.displayMode || 'normal'}`;
         (lookUsers[lk] ||= []).push(lbl);
-        if (row.soundFile) (sndUsers[row.soundFile] ||= []).push(lbl);
+        if (row.soundFile && row.soundFile !== '__none__' && row.soundFile !== '__default__') (sndUsers[row.soundFile] ||= []).push(lbl);
       }));
       const makeChip = (stKey, dmKey) => {
         const stObj = state.workingStyle.tiers[stKey] || state.workingStyle.tiers['A'];
@@ -441,7 +441,7 @@
                   const meLbl = `${cat.name} (${tLbl})`;
                   const lk = `${row.styleTier}|${row.displayMode || 'normal'}`;
                   const dupLook = row.show ? (lookUsers[lk] || []).filter(x => x !== meLbl) : [];
-                  const dupSnd = (row.show && row.soundFile) ? (sndUsers[row.soundFile] || []).filter(x => x !== meLbl) : [];
+                  const dupSnd = (row.show && row.soundFile && row.soundFile !== '__none__' && row.soundFile !== '__default__') ? (sndUsers[row.soundFile] || []).filter(x => x !== meLbl) : [];
                   const dupTip = [
                     dupLook.length ? `Такой же вид у: ${dupLook.join(', ')}` : '',
                     dupSnd.length ? `Такой же звук у: ${dupSnd.join(', ')}` : ''
@@ -463,6 +463,8 @@
                       <div class="row" style="gap:3px;flex-wrap:nowrap">
                         <select class="select mx-snd" style="max-width:128px;padding:2px 3px;font-size:11px">
                           <option value="">По теме</option>
+                          <option value="__none__" ${row.soundFile === '__none__' ? 'selected' : ''}>Без звука</option>
+                          <option value="__default__" ${row.soundFile === '__default__' ? 'selected' : ''}>Стандартный (игры)</option>
                           ${allSounds.map(s => `<option value="${s.file}" ${row.soundFile === s.file ? 'selected' : ''}>${s.label}</option>`).join('')}
                         </select>
                         <button class="btn btn-icon mx-play" style="width:22px;height:22px" title="Прослушать">▶</button>
