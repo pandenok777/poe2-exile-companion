@@ -263,6 +263,14 @@ public sealed class AutoFilterModule : ICompanionModule
         {
             "BaseType \"Wombgift\""
         }, "A", true);
+        WriteShowBlock("Trial Keys: Inscribed Ultimatum & Djinn Barya", new[]
+        {
+            "Class == \"Inscribed Ultimatum\" \"Trial Coins\""
+        }, "A", true);
+        WriteShowBlock("Sekhemas Relics", new[]
+        {
+            "Class == \"Relics\""
+        }, "A", true);
 
         // 3. Dynamic Stackables from poe.ninja — DIRECTLY driven by user's Matrix 14x3!
         var th = profile["priceThresholds"]!.AsObject();
