@@ -271,6 +271,10 @@ public sealed class AutoFilterModule : ICompanionModule
         {
             "Class == \"Relics\""
         }, "A", true);
+        WriteShowBlock("High-Value Special Bases (Enriched Amulets, Refined Breach Ring, Veridical Chain — all rarities)", new[]
+        {
+            "BaseType \"Enriched\" \"Refined Breach Ring\" \"Veridical Chain\""
+        }, "S", true);
 
         // 3. Dynamic Stackables from poe.ninja — DIRECTLY driven by user's Matrix 14x3!
         var th = profile["priceThresholds"]!.AsObject();
