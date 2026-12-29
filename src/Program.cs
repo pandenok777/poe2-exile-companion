@@ -123,6 +123,7 @@ internal static class Program
         // Register Core App IPC commands
         ipc.Register("app.init", (_, _) => Task.FromResult<object?>(new
         {
+            version = SelfUpdater.CurrentVersion,
             isAdmin,
             hotkeyConflicts = hotkeys.Conflicts,
             hotkeyStatuses = hotkeys.Statuses,

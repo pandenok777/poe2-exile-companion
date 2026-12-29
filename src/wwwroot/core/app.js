@@ -9,7 +9,18 @@
     workingStyle: null,
     locks: { 'S+': false, 'S': false, 'A': false, 'B': false, 'C': false },
     styleHistory: [],
-    styleHistoryIdx: -1
+    styleHistoryIdx: -1,
+    farmFilter: {
+      period: 'all', // 'all' | 'today' | 'last10' | 'last25'
+      tier: 'all',   // 'all' | '16' | '15' | 'le14'
+      activity: 'all',
+      onlyProfit: false,
+      noDeaths: false,
+      search: '',
+      sortBy: 'date', // 'date' | 'tier' | 'time' | 'gold' | 'xp' | 'deaths' | 'profit'
+      sortDir: 'desc',
+      expandedId: null
+    }
   };
 
   try {
@@ -1327,23 +1338,173 @@
   }
 
   // ==================== MODULE: FARM TRACKER (DIV/HR + RECOMMENDATIONS) ====================
-  async function renderFarmTracker(host) {
-    const d = await ipc.call('farm.getState');
+  async function renderFarmTracker(host, cachedData = null) {
+    const d = cachedData || await ipc.call('farm.getState');
     const c = d.config || {};
-    const kpi = d.kpi || {};
     const cur = d.currentRun;
-    const allActs = d.allActivities || [];
-    const byAct = d.byActivity || [];
-    const byTier = d.byTier || [];
+    const pl = d.player || {};
+    const divToC = d.divToChaos || 25;
+    const allRuns = d.allRuns || d.recentRuns || [];
     const recs = d.recommendations || [];
-    const runs = d.recentRuns || [];
+    const f = state.farmFilter;
+
+    const fmtNum = (n) => Math.round(n || 0).toLocaleString('ru-RU');
+    const fmtGold = (n) => {
+      const v = Number(n || 0);
+      if (Math.abs(v) >= 1_000_000) return (v / 1_000_000).toFixed(2) + 'M';
+      if (Math.abs(v) >= 10_000) return (v / 1_000).toFixed(1) + 'K';
+      return fmtNum(v);
+    };
+    const fmtXp = (n, signed = false) => {
+      const v = Number(n || 0);
+      const sign = signed && v > 0 ? '+' : '';
+      if (Math.abs(v) >= 1_000_000) return sign + (v / 1_000_000).toFixed(2) + 'M';
+      if (Math.abs(v) >= 1_000) return sign + (v / 1_000).toFixed(1) + 'K';
+      return sign + fmtNum(v);
+    };
+    const fmtWhen = (iso) => {
+      if (!iso) return '—';
+      try {
+        const dt = new Date(iso);
+        const now = new Date();
+        const hh = String(dt.getHours()).padStart(2, '0');
+        const mm = String(dt.getMinutes()).padStart(2, '0');
+        if (dt.toDateString() === now.toDateString()) return `${hh}:${mm}`;
+        return `${String(dt.getDate()).padStart(2, '0')}.${String(dt.getMonth() + 1).padStart(2, '0')} ${hh}:${mm}`;
+      } catch { return '—'; }
+    };
+
+    // 1. Применяем быстрые фильтры
+    const todayStr = new Date().toDateString();
+    let filtered = allRuns.slice();
+    if (f.period === 'today') filtered = filtered.filter(r => r.startedAtUtc && new Date(r.startedAtUtc).toDateString() === todayStr);
+    else if (f.period === 'last10') filtered = filtered.slice(0, 10);
+    else if (f.period === 'last25') filtered = filtered.slice(0, 25);
+
+    if (f.tier === '16') filtered = filtered.filter(r => (r.tier || 0) >= 16);
+    else if (f.tier === '15') filtered = filtered.filter(r => (r.tier || 0) === 15);
+    else if (f.tier === 'le14') filtered = filtered.filter(r => (r.tier || 0) <= 14);
+
+    if (f.activity !== 'all') {
+      if (f.activity === 'Обычная') filtered = filtered.filter(r => !(r.activities && r.activities.length));
+      else filtered = filtered.filter(r => (r.activities || []).includes(f.activity));
+    }
+    if (f.onlyProfit) filtered = filtered.filter(r => (r.profitDiv || 0) > 0);
+    if (f.noDeaths) filtered = filtered.filter(r => (r.deaths || 0) === 0);
+    if (f.search && f.search.trim()) {
+      const q = f.search.trim().toLowerCase();
+      filtered = filtered.filter(r =>
+        (r.mapName || '').toLowerCase().includes(q) ||
+        (r.activities || []).some(a => a.toLowerCase().includes(q)) ||
+        (r.lootNotes || []).some(n => n.toLowerCase().includes(q)));
+    }
+
+    const isFiltered = f.period !== 'all' || f.tier !== 'all' || f.activity !== 'all' || f.onlyProfit || f.noDeaths || !!(f.search && f.search.trim());
+
+    // 2. Пересчитываем KPI по отфильтрованной выборке
+    const mapSec = filtered.reduce((s, r) => s + (r.activeSeconds || 0), 0);
+    const hideSec = isFiltered ? 0 : (d.totalHideoutSeconds || 0);
+    const allSec = Math.max(1, mapSec + hideSec);
+    const totalProfit = filtered.reduce((s, r) => s + (r.profitDiv || 0), 0);
+    const totalRev = filtered.reduce((s, r) => s + (r.revenueDiv || 0), 0);
+    const totalCost = filtered.reduce((s, r) => s + (r.costDiv || 0), 0);
+    const totalGold = filtered.reduce((s, r) => s + (r.goldFound || 0), 0);
+    const totalXp = filtered.reduce((s, r) => s + (r.xpGained || 0), 0);
+    const totalDeaths = filtered.reduce((s, r) => s + (r.deaths || 0), 0);
+    const avgMin = filtered.length ? Math.round((mapSec / filtered.length / 60) * 10) / 10 : 0;
+    const divPerHr = mapSec >= 60 ? Math.round((totalProfit / (allSec / 3600)) * 100) / 100 : 0;
+    const chaosPerHr = Math.round(divPerHr * divToC);
+    const goldPerHr = mapSec >= 60 ? Math.round(totalGold / (allSec / 3600)) : 0;
+    const goldPerMap = filtered.length ? Math.round(totalGold / filtered.length) : 0;
+    const xpPerHr = mapSec >= 60 ? Math.round(totalXp / (allSec / 3600)) : 0;
+    const xpPerMap = filtered.length ? Math.round(totalXp / filtered.length) : 0;
+    const survivePct = filtered.length ? Math.round((filtered.filter(r => (r.deaths || 0) === 0).length * 1000) / filtered.length) / 10 : 100;
+    const hideoutPct = isFiltered ? (d.kpi?.hideoutPct ?? 0) : Math.round((hideSec * 1000) / allSec) / 10;
+    const mapsToLvl = (pl.ok && pl.xpToNext > 0 && xpPerMap > 10000) ? Math.ceil(pl.xpToNext / xpPerMap) : null;
+
+    // 3. Разбивка по активностям и тирам (по отфильтрованным забегам)
+    const actMap = new Map();
+    for (const r of filtered) {
+      const acts = (r.activities && r.activities.length) ? r.activities : ['Обычная карта'];
+      for (const a of acts) {
+        const curA = actMap.get(a) || { name: a, count: 0, sec: 0, profit: 0, gold: 0, xp: 0, deaths: 0 };
+        curA.count++; curA.sec += (r.activeSeconds || 0); curA.profit += (r.profitDiv || 0);
+        curA.gold += (r.goldFound || 0); curA.xp += (r.xpGained || 0); curA.deaths += (r.deaths || 0);
+        actMap.set(a, curA);
+      }
+    }
+    const byAct = Array.from(actMap.values()).map(a => {
+      const hr = Math.max(60, a.sec) / 3600;
+      return {
+        name: a.name, count: a.count,
+        avgMin: Math.round((a.sec / a.count / 60) * 10) / 10,
+        profitDiv: Math.round(a.profit * 100) / 100,
+        divPerHour: Math.round((a.profit / hr) * 100) / 100,
+        goldPerHour: Math.round(a.gold / hr),
+        xpPerHour: Math.round(a.xp / hr)
+      };
+    }).sort((a, b) => b.divPerHour - a.divPerHour);
     const maxActDiv = Math.max(0.1, ...byAct.map(a => Math.max(0, a.divPerHour || 0)));
+
+    const tierMap = new Map();
+    for (const r of filtered) {
+      const k = r.tier || 0;
+      const curT = tierMap.get(k) || { tier: k, count: 0, sec: 0, profit: 0, gold: 0, xp: 0 };
+      curT.count++; curT.sec += (r.activeSeconds || 0); curT.profit += (r.profitDiv || 0);
+      curT.gold += (r.goldFound || 0); curT.xp += (r.xpGained || 0);
+      tierMap.set(k, curT);
+    }
+    const byTier = Array.from(tierMap.values()).sort((a, b) => b.tier - a.tier).map(t => {
+      const hr = Math.max(60, t.sec) / 3600;
+      return {
+        tier: `T${t.tier}`, count: t.count,
+        avgMin: Math.round((t.sec / t.count / 60) * 10) / 10,
+        profitDiv: Math.round(t.profit * 100) / 100,
+        divPerHour: Math.round((t.profit / hr) * 100) / 100,
+        goldPerHour: Math.round(t.gold / hr),
+        xpPerHour: Math.round(t.xp / hr)
+      };
+    });
+
+    // 4. Топ находок по выбранным забегам
+    const topDrops = [];
+    const rxDrop = /^(?:\[авто\]\s*)?(.+?)\s*\(\+([\d.,]+)\s*(div|c|ex)\)$/i;
+    for (const r of filtered) {
+      for (const note of (r.lootNotes || [])) {
+        const m = rxDrop.exec(note.trim());
+        if (!m) continue;
+        const val = parseFloat(m[2].replace(',', '.')) || 0;
+        const unit = m[3].toLowerCase();
+        const chaos = unit === 'div' ? val * divToC : (unit === 'c' ? val : val * (divToC / 300));
+        topDrops.push({ name: m[1].trim(), tag: `+${m[2]} ${m[3]}`, chaos, map: `T${r.tier} ${r.mapName}` });
+      }
+    }
+    topDrops.sort((a, b) => b.chaos - a.chaos);
+
+    // 5. Сортировка таблицы забегов
+    const dir = f.sortDir === 'asc' ? 1 : -1;
+    const sortedRuns = filtered.slice().sort((a, b) => {
+      if (f.sortBy === 'tier') return ((a.tier || 0) - (b.tier || 0)) * dir;
+      if (f.sortBy === 'time') return ((a.activeSeconds || 0) - (b.activeSeconds || 0)) * dir;
+      if (f.sortBy === 'gold') return ((a.goldFound || 0) - (b.goldFound || 0)) * dir;
+      if (f.sortBy === 'xp') return ((a.xpGained || 0) - (b.xpGained || 0)) * dir;
+      if (f.sortBy === 'deaths') return ((a.deaths || 0) - (b.deaths || 0)) * dir;
+      if (f.sortBy === 'profit') return ((a.profitDiv || 0) - (b.profitDiv || 0)) * dir;
+      return (new Date(a.startedAtUtc || 0) - new Date(b.startedAtUtc || 0)) * dir;
+    });
+    const sortArrow = (col) => f.sortBy === col ? (f.sortDir === 'asc' ? ' ▲' : ' ▼') : '';
+    const chipStyle = (active) => active
+      ? 'background:rgba(212,168,83,0.22);border-color:var(--accent);color:var(--accent);font-weight:700'
+      : 'opacity:0.8';
+
+    const usedActs = Array.from(new Set(allRuns.flatMap(r => r.activities || [])));
+    const quickActs = ['all', 'Ритуал', 'Бездна', 'Разлом', 'Делириум', 'Босс', 'Обычная', ...usedActs.filter(a => !['Ритуал','Бездна','Разлом','Делириум','Босс'].includes(a))];
 
     host.innerHTML = `
       <div class="screen-head">
         <div>
-          <div class="screen-title">Трекер фарма и профита (Div/час)</div>
-          <div class="screen-sub">Автоматический учёт карт, тиров, времени, активностей (в т.ч. Ритуал и Бездна) и рекомендации по вашей статистике</div>
+          <div class="screen-title">Трекер фарма, опыта и золота</div>
+          <div class="screen-sub">100% автоматический учёт карт, профита (Div/ч), опыта (XP/ч), золота и активностей из памяти PoE 2</div>
         </div>
         <div class="row" style="gap:8px">
           <label class="status-pill" style="cursor:pointer">
@@ -1351,45 +1512,83 @@
             <span>${d.enabled ? 'Трекер ВКЛ (в фоне)' : 'Трекер ВЫКЛ'}</span>
           </label>
           <button class="btn" id="ft-refresh">↻ Обновить</button>
-          <button class="btn" id="ft-reset" style="color:#FCA5A5">Сбросить статистику</button>
+          <button class="btn" id="ft-reset" style="color:#FCA5A5">Сбросить</button>
         </div>
       </div>
 
-      <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:12px">
+      <div class="card" style="margin-bottom:12px;padding:9px 12px">
+        <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between">
+          <div class="row" style="gap:5px;flex-wrap:wrap;align-items:center">
+            <span class="screen-sub" style="margin-right:2px">Период:</span>
+            ${[['all','Все время'],['today','Сегодня'],['last10','Посл. 10'],['last25','Посл. 25']].map(([k, lbl]) =>
+              `<button class="btn ft-f-period" data-val="${k}" style="padding:2px 8px;font-size:11.5px;${chipStyle(f.period === k)}">${lbl}</button>`
+            ).join('')}
+            <span class="screen-sub" style="margin:0 2px 0 8px">Тир:</span>
+            ${[['all','Все'],['16','T16'],['15','T15'],['le14','≤T14']].map(([k, lbl]) =>
+              `<button class="btn ft-f-tier" data-val="${k}" style="padding:2px 8px;font-size:11.5px;${chipStyle(f.tier === k)}">${lbl}</button>`
+            ).join('')}
+          </div>
+          <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
+            <label style="font-size:11.5px;cursor:pointer"><input type="checkbox" id="ft-f-profit" ${f.onlyProfit ? 'checked' : ''}/> Профит &gt; 0</label>
+            <label style="font-size:11.5px;cursor:pointer"><input type="checkbox" id="ft-f-nodeath" ${f.noDeaths ? 'checked' : ''}/> Без смертей</label>
+            <input class="input" id="ft-f-search" placeholder="Поиск карты или дропа..." value="${(f.search || '').replace(/"/g, '&quot;')}" style="width:170px;padding:3px 8px;font-size:11.5px"/>
+            ${isFiltered ? `<button class="btn" id="ft-f-clear" style="padding:2px 8px;font-size:11px;color:#FBBF24">✕ Сбросить фильтр</button>` : ''}
+          </div>
+        </div>
+        <div class="row" style="gap:5px;flex-wrap:wrap;align-items:center;margin-top:7px;padding-top:7px;border-top:1px solid rgba(255,255,255,0.06)">
+          <span class="screen-sub" style="margin-right:2px">Активность:</span>
+          ${quickActs.map(a =>
+            `<button class="btn ft-f-act" data-val="${a}" style="padding:2px 8px;font-size:11px;${chipStyle(f.activity === a)}">${a === 'all' ? 'Все' : a}</button>`
+          ).join('')}
+          <span class="screen-sub mono" style="margin-left:auto">Показано: ${filtered.length} из ${allRuns.length} карт</span>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-bottom:12px">
         <div class="card card-gold" style="padding:10px 12px">
           <div class="screen-sub">Темп профита</div>
-          <div class="mono" style="font-size:19px;font-weight:700;color:var(--accent)">${kpi.divPerHour ?? 0} div/ч</div>
-          <div class="screen-sub mono">≈ ${kpi.chaosPerHour ?? 0} c/ч</div>
+          <div class="mono" style="font-size:18px;font-weight:700;color:var(--accent)">${divPerHr} div/ч</div>
+          <div class="screen-sub mono">≈ ${fmtNum(chaosPerHr)} c/ч</div>
         </div>
         <div class="card" style="padding:10px 12px">
           <div class="screen-sub">Чистый профит</div>
-          <div class="mono" style="font-size:19px;font-weight:700;color:${(kpi.totalProfitDiv || 0) >= 0 ? '#34D399' : '#F87171'}">${kpi.totalProfitDiv ?? 0} div</div>
-          <div class="screen-sub mono">≈ ${kpi.totalProfitChaos ?? 0} c</div>
+          <div class="mono" style="font-size:18px;font-weight:700;color:${totalProfit >= 0 ? '#34D399' : '#F87171'}">${Math.round(totalProfit * 100) / 100} div</div>
+          <div class="screen-sub mono">≈ ${fmtNum(totalProfit * divToC)} c</div>
         </div>
         <div class="card" style="padding:10px 12px">
-          <div class="screen-sub">Карт пройдено</div>
-          <div class="mono" style="font-size:20px;font-weight:700">${kpi.totalRuns ?? 0}</div>
+          <div class="screen-sub">Опыт (XP/час)</div>
+          <div class="mono" style="font-size:18px;font-weight:700;color:#60A5FA">${fmtXp(xpPerHr)}/ч</div>
+          <div class="screen-sub mono">${pl.ok ? `Ур.${pl.level} (${pl.levelPct}%)${mapsToLvl ? ` · ~${mapsToLvl} карт` : ''}` : `Всего ${fmtXp(totalXp, true)}`}</div>
         </div>
         <div class="card" style="padding:10px 12px">
-          <div class="screen-sub">Ср. время карты</div>
-          <div class="mono" style="font-size:20px;font-weight:700">${kpi.avgMin ?? 0} мин</div>
+          <div class="screen-sub">Золото</div>
+          <div class="mono" style="font-size:18px;font-weight:700;color:#FBBF24">${fmtGold(goldPerHr)}/ч</div>
+          <div class="screen-sub mono">${fmtGold(totalGold)} всего (${fmtGold(goldPerMap)}/к)</div>
         </div>
         <div class="card" style="padding:10px 12px">
-          <div class="screen-sub">В убежище / Смерти</div>
-          <div class="mono" style="font-size:18px;font-weight:700;color:${(kpi.hideoutPct || 0) > 25 ? '#FBBF24' : 'var(--text)'}">${kpi.hideoutPct ?? 0}% · ☠${kpi.totalDeaths ?? 0}</div>
+          <div class="screen-sub">Карты / Ср. время</div>
+          <div class="mono" style="font-size:18px;font-weight:700">${filtered.length} · ${avgMin} м</div>
+          <div class="screen-sub mono">Выживаемость: ${survivePct}%</div>
+        </div>
+        <div class="card" style="padding:10px 12px">
+          <div class="screen-sub">Убежище / Смерти</div>
+          <div class="mono" style="font-size:18px;font-weight:700;color:${hideoutPct > 25 ? '#FBBF24' : 'var(--text)'}">${hideoutPct}% · ☠${totalDeaths}</div>
+          <div class="screen-sub mono">Затраты: ${Math.round(totalCost * 100) / 100} div</div>
         </div>
       </div>
 
-      <div class="card" style="margin-bottom:12px;padding:10px 14px">
+      <div class="card" style="margin-bottom:12px;padding:9px 14px">
         <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
-          <div class="row" style="gap:10px;flex-wrap:wrap">
-            <label style="cursor:pointer;font-size:12.5px"><input type="checkbox" id="ft-autoloot" ${c.autoLootMemory !== false ? 'checked' : ''}/> <b>Авто-учёт выпавшего лута из памяти PoE 2</b> (по EntityId, без дублей)</label>
+          <div class="row" style="gap:10px;flex-wrap:wrap;align-items:center">
+            <label style="cursor:pointer;font-size:12.5px"><input type="checkbox" id="ft-autoloot" ${c.autoLootMemory !== false ? 'checked' : ''}/> <b>Авто-учёт лута, золота и XP из памяти PoE 2</b></label>
             <span class="status-pill"><span class="dot ${d.isAdmin ? 'ok' : 'warn'}"></span>${d.autoLootStatus || '—'}</span>
           </div>
           <div class="row" style="gap:8px;align-items:center">
-            <span class="screen-sub">Считать дроп от (c):</span>
-            <input class="input mono" id="ft-min-c" type="number" step="0.05" style="width:64px" value="${c.minChaosToTrack ?? 0.05}"/>
-            <button class="btn" id="ft-probe" style="padding:3px 9px;font-size:11.5px" title="Проверить чтение WorldItem на текущей карте">Проверить память дропа</button>
+            <span class="screen-sub">Дроп от (c):</span>
+            <input class="input mono" id="ft-min-c" type="number" step="0.05" style="width:60px" value="${c.minChaosToTrack ?? 0.05}"/>
+            <span class="screen-sub">Затраты/карта (c):</span>
+            <input class="input mono" id="ft-def-cost" type="number" min="0" step="1" style="width:58px" value="${c.defaultCostChaos ?? 0}"/>
+            <button class="btn" id="ft-probe" style="padding:3px 9px;font-size:11.5px">Проверить память</button>
           </div>
         </div>
       </div>
@@ -1398,40 +1597,44 @@
         <div class="card">
           <div class="card-title">
             <span>${cur ? `Сейчас на карте: T${cur.tier} ${cur.mapName}` : (d.inHideout ? 'Статус: В убежище (ожидание новой карты)' : 'Ожидание новой карты')}</span>
-            ${cur ? `<span class="mono" style="color:#34D399;font-weight:700">+${Math.round((cur.revenueDiv || 0) * (d.divToChaos || 25))} c (${cur.revenueDiv ?? 0} div)</span>` : ''}
+            ${cur ? `<span class="mono" style="color:#34D399;font-weight:700">+${Math.round((cur.revenueDiv || 0) * divToC)} c · <span style="color:#FBBF24">${fmtGold(cur.goldFound || 0)} зол.</span> · <span style="color:#60A5FA">${fmtXp(cur.xpGained || 0, true)} XP</span></span>` : ''}
           </div>
           ${cur ? `
-            <div class="screen-sub" style="margin-bottom:6px">Авто-обнаруженные активности:</div>
-            <div class="row" style="gap:5px;flex-wrap:wrap;margin-bottom:10px">
+            <div class="row" style="gap:5px;flex-wrap:wrap;margin-bottom:8px">
               ${(cur.activities || []).length > 0
                 ? cur.activities.map(a => `<span class="pc-tier" style="background:rgba(212,168,83,0.18);color:var(--accent);border-color:rgba(212,168,83,0.45)">${a}</span>`).join('')
-                : '<span class="screen-sub">Обычная карта (Ритуал, Бездна и др. появятся сами при встрече)</span>'}
+                : '<span class="screen-sub">Обычная карта (Ритуал, Бездна и др. определяются автоматически)</span>'}
             </div>
             <div class="screen-sub" style="margin-bottom:4px">Авто-зафиксированный дроп на этой карте:</div>
             <div style="max-height:110px;overflow-y:auto;font-size:11.5px;display:flex;flex-direction:column;gap:3px">
               ${(cur.lootNotes || []).length > 0
                 ? cur.lootNotes.slice().reverse().map(n => `<div class="mono" style="color:var(--text)">• ${n}</div>`).join('')
-                : '<div class="screen-sub">Пока нет ценного дропа (выше порога в хаосах)</div>'}
+                : '<div class="screen-sub">Пока нет ценного дропа выше порога</div>'}
             </div>
           ` : `
-            <div class="screen-sub" style="margin-bottom:10px">
-              Трекер полностью автоматический: сам фиксирует вход на карту, тир, время, активности (Ритуал, Бездна, Разлом, Делириум и др.), выпавший лут из памяти (без дублей) и завершает карту при смене локации или через 90 сек в Убежище.
+            <div class="screen-sub" style="line-height:1.5">
+              Трекер полностью автоматический: сам фиксирует вход на карту, тир, время, активности, выпавший лут (без дублей по EntityId), <b>золото</b> и <b>полученный опыт (XP)</b>.
+              ${pl.ok ? `<div style="margin-top:8px;padding:7px 10px;border-radius:6px;background:rgba(96,165,250,0.08);border:1px solid rgba(96,165,250,0.25)">
+                <div class="row" style="justify-content:space-between;font-size:12px;margin-bottom:4px">
+                  <span>Персонаж: <b style="color:#60A5FA">Уровень ${pl.level}</b></span>
+                  <span class="mono">${pl.levelPct}% · до ур.${pl.level + 1}: <b>${fmtXp(pl.xpToNext)} XP</b></span>
+                </div>
+                <div style="height:6px;border-radius:3px;background:rgba(255,255,255,0.08);overflow:hidden">
+                  <div style="height:100%;width:${Math.min(100, pl.levelPct || 0)}%;background:#60A5FA"></div>
+                </div>
+              </div>` : ''}
             </div>
           `}
-          <div class="row" style="gap:8px;margin-top:10px;align-items:center">
-            <span class="screen-sub">Затраты на карту (c, 0 = свои карты):</span>
-            <input class="input mono" id="ft-def-cost" type="number" min="0" step="1" style="width:68px" value="${c.defaultCostChaos ?? 0}"/>
-          </div>
         </div>
 
         <div class="card card-gold">
           <div class="card-title">Рекомендации по вашей статистике (без ИИ)</div>
-          <div style="display:flex;flex-direction:column;gap:8px">
+          <div style="display:flex;flex-direction:column;gap:7px">
             ${recs.map(r => {
               const col = r.type === 'good' ? '#34D399' : r.type === 'warn' ? '#FBBF24' : r.type === 'danger' ? '#F87171' : '#38BDF8';
               return `
-                <div style="padding:8px 10px;border-radius:6px;background:rgba(255,255,255,0.03);border-left:3px solid ${col}">
-                  <div style="font-weight:700;color:${col};font-size:12.5px">${r.title}</div>
+                <div style="padding:7px 10px;border-radius:6px;background:rgba(255,255,255,0.03);border-left:3px solid ${col}">
+                  <div style="font-weight:700;color:${col};font-size:12px">${r.title}</div>
                   <div style="font-size:11.5px;color:var(--text);margin-top:2px">${r.text}</div>
                 </div>`;
             }).join('')}
@@ -1439,18 +1642,18 @@
         </div>
       </div>
 
-      <div class="grid-2" style="margin-bottom:12px">
+      <div style="display:grid;grid-template-columns:1.1fr 1fr 0.9fr;gap:12px;margin-bottom:12px">
         <div class="card">
-          <div class="card-title">Профит по активностям (Div/час)</div>
-          ${byAct.length === 0 ? '<div class="screen-sub">Пока нет завершённых карт.</div>' : byAct.map(a => {
+          <div class="card-title">По активностям (Div/ч · XP/ч · Золото/ч)</div>
+          ${byAct.length === 0 ? '<div class="screen-sub">Нет данных по текущему фильтру.</div>' : byAct.map(a => {
             const pct = Math.max(4, Math.min(100, Math.round((Math.max(0, a.divPerHour) / maxActDiv) * 100)));
             return `
               <div style="margin-bottom:8px">
-                <div class="row" style="justify-content:space-between;font-size:12px;margin-bottom:2px">
-                  <span><b>${a.name}</b> <span class="screen-sub">(${a.count} карт · ${a.avgMin} мин)</span></span>
-                  <span class="mono" style="color:var(--accent);font-weight:700">${a.divPerHour} div/ч (${a.profitDiv} div)</span>
+                <div class="row" style="justify-content:space-between;font-size:11.5px;margin-bottom:2px">
+                  <span><b>${a.name}</b> <span class="screen-sub">(${a.count}к · ${a.avgMin}м)</span></span>
+                  <span class="mono"><b style="color:var(--accent)">${a.divPerHour} d/ч</b> · <span style="color:#60A5FA">${fmtXp(a.xpPerHour)}/ч</span> · <span style="color:#FBBF24">${fmtGold(a.goldPerHour)}/ч</span></span>
                 </div>
-                <div style="height:6px;border-radius:3px;background:rgba(255,255,255,0.07);overflow:hidden">
+                <div style="height:5px;border-radius:3px;background:rgba(255,255,255,0.07);overflow:hidden">
                   <div style="height:100%;width:${pct}%;background:var(--accent)"></div>
                 </div>
               </div>`;
@@ -1459,34 +1662,115 @@
 
         <div class="card">
           <div class="card-title">Статистика по тирам карт</div>
-          ${byTier.length === 0 ? '<div class="screen-sub">Пока нет завершённых карт.</div>' : `
+          ${byTier.length === 0 ? '<div class="screen-sub">Нет данных по текущему фильтру.</div>' : `
             <table class="tbl">
-              <thead><tr><th>Тир</th><th>Карт</th><th>Ср. время</th><th>Профит</th><th>Div/ч</th></tr></thead>
+              <thead><tr><th>Тир</th><th>Карт</th><th>Ср.</th><th>Div/ч</th><th>XP/ч</th><th>Зол/ч</th></tr></thead>
               <tbody>
-                ${byTier.map(t => `<tr><td><b>${t.tier}</b></td><td class="mono">${t.count}</td><td class="mono">${t.avgMin} мин</td><td class="mono">${t.profitDiv} div</td><td class="mono" style="color:var(--accent);font-weight:700">${t.divPerHour}</td></tr>`).join('')}
+                ${byTier.map(t => `<tr>
+                  <td><b>${t.tier}</b></td>
+                  <td class="mono">${t.count}</td>
+                  <td class="mono">${t.avgMin}м</td>
+                  <td class="mono" style="color:var(--accent);font-weight:700">${t.divPerHour}</td>
+                  <td class="mono" style="color:#60A5FA">${fmtXp(t.xpPerHour)}</td>
+                  <td class="mono" style="color:#FBBF24">${fmtGold(t.goldPerHour)}</td>
+                </tr>`).join('')}
               </tbody>
             </table>`}
+        </div>
+
+        <div class="card">
+          <div class="card-title">Топ находок (авто-дроп)</div>
+          ${topDrops.length === 0 ? '<div class="screen-sub">Ценные находки появятся здесь автоматически после забегов.</div>' : `
+            <div style="display:flex;flex-direction:column;gap:5px;max-height:175px;overflow-y:auto">
+              ${topDrops.slice(0, 8).map((dr, idx) => `
+                <div class="row" style="justify-content:space-between;font-size:11.5px;padding:4px 7px;border-radius:5px;background:rgba(255,255,255,0.03)">
+                  <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:66%" title="${dr.name} (${dr.map})"><span class="screen-sub">${idx + 1}.</span> <b>${dr.name}</b></span>
+                  <span class="mono" style="color:#34D399;font-weight:700">${dr.tag}</span>
+                </div>`).join('')}
+            </div>`}
         </div>
       </div>
 
       <div class="card">
-        <div class="card-title">Последние забеги (хранятся в data/farm_stats.json после обновлений)</div>
+        <div class="card-title">
+          <span>Таблица забегов (нажмите на заголовок для сортировки · клик по строке — список дропа)</span>
+          <span class="screen-sub mono">Хранится в data/farm_stats.json</span>
+        </div>
         <table class="tbl">
-          <thead><tr><th>Карта</th><th>Тир</th><th>Время</th><th>Активности</th><th>Смерти</th><th>Профит</th></tr></thead>
+          <thead>
+            <tr>
+              <th class="ft-sort" data-col="date" style="cursor:pointer">Дата${sortArrow('date')}</th>
+              <th>Карта</th>
+              <th class="ft-sort" data-col="tier" style="cursor:pointer">Тир${sortArrow('tier')}</th>
+              <th class="ft-sort" data-col="time" style="cursor:pointer">Время${sortArrow('time')}</th>
+              <th>Активности</th>
+              <th class="ft-sort" data-col="gold" style="cursor:pointer">Золото${sortArrow('gold')}</th>
+              <th class="ft-sort" data-col="xp" style="cursor:pointer">Опыт (XP)${sortArrow('xp')}</th>
+              <th class="ft-sort" data-col="deaths" style="cursor:pointer">☠${sortArrow('deaths')}</th>
+              <th class="ft-sort" data-col="profit" style="cursor:pointer">Профит${sortArrow('profit')}</th>
+              <th>Дроп</th>
+            </tr>
+          </thead>
           <tbody>
-            ${runs.length === 0 ? '<tr><td colspan="6" style="color:var(--muted)">Пробегите карту в PoE 2 — она автоматически появится здесь</td></tr>' :
-              runs.map(r => `<tr>
-                <td><b>${r.mapName}</b></td>
-                <td class="mono">T${r.tier}</td>
-                <td class="mono">${Math.round((r.activeSeconds || 0) / 60 * 10) / 10} мин</td>
-                <td>${(r.activities || []).join(', ') || '—'}</td>
-                <td class="mono">${r.deaths || 0}</td>
-                <td class="mono" style="color:${(r.profitDiv || 0) >= 0 ? '#34D399' : '#F87171'};font-weight:700">${r.profitDiv ?? 0} div</td>
-              </tr>`).join('')}
+            ${sortedRuns.length === 0 ? '<tr><td colspan="10" style="color:var(--muted)">Нет забегов по выбранному фильтру — пробегите карту в PoE 2 или сбросьте фильтры</td></tr>' :
+              sortedRuns.slice(0, 50).map(r => {
+                const isExp = f.expandedId === r.id;
+                const notes = r.lootNotes || [];
+                const xpColor = (r.xpGained || 0) > 0 ? '#60A5FA' : ((r.xpGained || 0) < 0 ? '#F87171' : 'var(--muted)');
+                return `
+                  <tr class="ft-run-row" data-id="${r.id}" style="cursor:pointer">
+                    <td class="mono" style="font-size:11px;color:var(--muted)">${fmtWhen(r.startedAtUtc)}</td>
+                    <td><b>${r.mapName}</b></td>
+                    <td class="mono">T${r.tier}</td>
+                    <td class="mono">${Math.round((r.activeSeconds || 0) / 60 * 10) / 10}м</td>
+                    <td style="font-size:11.5px">${(r.activities || []).join(', ') || '—'}</td>
+                    <td class="mono" style="color:#FBBF24">${r.goldFound ? fmtGold(r.goldFound) : '—'}</td>
+                    <td class="mono" style="color:${xpColor}">${r.xpGained ? fmtXp(r.xpGained, true) : '—'}</td>
+                    <td class="mono" style="color:${(r.deaths || 0) > 0 ? '#F87171' : 'var(--muted)'}">${r.deaths || 0}</td>
+                    <td class="mono" style="color:${(r.profitDiv || 0) >= 0 ? '#34D399' : '#F87171'};font-weight:700">${r.profitDiv ?? 0} div</td>
+                    <td class="mono" style="font-size:11px;color:var(--muted)">${notes.length > 0 ? `${notes.length} поз. ${isExp ? '▲' : '▼'}` : '—'}</td>
+                  </tr>
+                  ${isExp ? `<tr><td colspan="10" style="background:rgba(255,255,255,0.025);padding:8px 12px">
+                    <div class="screen-sub" style="margin-bottom:4px">Выручка: <b>${r.revenueDiv ?? 0} div</b> · Затраты: <b>${r.costDiv ?? 0} div</b> · Золото: <b>${fmtNum(r.goldFound || 0)}</b> · Опыт: <b>${fmtNum(r.xpGained || 0)} XP</b></div>
+                    <div class="mono" style="font-size:11.5px;display:flex;flex-wrap:wrap;gap:6px">
+                      ${notes.length > 0 ? notes.map(n => `<span style="padding:2px 6px;border-radius:4px;background:rgba(255,255,255,0.05)">${n}</span>`).join('') : '<span class="screen-sub">Ценный дроп не зафиксирован</span>'}
+                    </div>
+                  </td></tr>` : ''}`;
+              }).join('')}
           </tbody>
         </table>
       </div>
     `;
+
+    // Привязка фильтров и сортировки (перерисовка мгновенно без лишнего IPC)
+    host.querySelectorAll('.ft-f-period').forEach(b => b.onclick = () => { f.period = b.dataset.val; renderFarmTracker(host, d); });
+    host.querySelectorAll('.ft-f-tier').forEach(b => b.onclick = () => { f.tier = b.dataset.val; renderFarmTracker(host, d); });
+    host.querySelectorAll('.ft-f-act').forEach(b => b.onclick = () => { f.activity = b.dataset.val; renderFarmTracker(host, d); });
+    document.getElementById('ft-f-profit').onchange = (e) => { f.onlyProfit = e.target.checked; renderFarmTracker(host, d); };
+    document.getElementById('ft-f-nodeath').onchange = (e) => { f.noDeaths = e.target.checked; renderFarmTracker(host, d); };
+    const searchEl = document.getElementById('ft-f-search');
+    searchEl.oninput = (e) => {
+      f.search = e.target.value;
+      const pos = e.target.selectionStart;
+      renderFarmTracker(host, d);
+      const el2 = document.getElementById('ft-f-search');
+      if (el2) { el2.focus(); try { el2.setSelectionRange(pos, pos); } catch {} }
+    };
+    const clearBtn = document.getElementById('ft-f-clear');
+    if (clearBtn) clearBtn.onclick = () => {
+      f.period = 'all'; f.tier = 'all'; f.activity = 'all'; f.onlyProfit = false; f.noDeaths = false; f.search = '';
+      renderFarmTracker(host, d);
+    };
+    host.querySelectorAll('.ft-sort').forEach(th => th.onclick = () => {
+      const col = th.dataset.col;
+      if (f.sortBy === col) f.sortDir = f.sortDir === 'desc' ? 'asc' : 'desc';
+      else { f.sortBy = col; f.sortDir = 'desc'; }
+      renderFarmTracker(host, d);
+    });
+    host.querySelectorAll('.ft-run-row').forEach(tr => tr.onclick = () => {
+      f.expandedId = f.expandedId === tr.dataset.id ? null : tr.dataset.id;
+      renderFarmTracker(host, d);
+    });
 
     document.getElementById('ft-enabled').onchange = async (e) => {
       await ipc.call('farm.saveConfig', { enabled: e.target.checked });
@@ -1496,12 +1780,12 @@
       await ipc.call('farm.saveConfig', { autoLootMemory: e.target.checked });
       renderFarmTracker(host);
     };
-    document.getElementById('ft-min-c').onchange = (e) => ipc.call('farm.saveConfig', { minChaosToTrack: +e.target.value || 0.5 });
+    document.getElementById('ft-min-c').onchange = (e) => ipc.call('farm.saveConfig', { minChaosToTrack: +e.target.value || 0.05 });
     document.getElementById('ft-probe').onclick = async () => {
       const r = await ipc.call('farm.probeWorldLoot');
       toast(r.message);
     };
-    document.getElementById('ft-def-cost').onchange = (e) => ipc.call('farm.saveConfig', { defaultCostChaos: +e.target.value || 0 });
+    document.getElementById('ft-def-cost').onchange = (e) => ipc.call('farm.saveConfig', { defaultCostChaos: Math.max(0, +e.target.value || 0) });
     document.getElementById('ft-refresh').onclick = () => renderFarmTracker(host);
     document.getElementById('ft-reset').onclick = async () => {
       if (!confirm('Сбросить всю накопленную статистику фарма?')) return;
@@ -2205,6 +2489,8 @@
 
   // Boot
   state.init = await ipc.call('app.init');
+  const verEl = document.getElementById('app-version');
+  if (verEl && state.init.version) verEl.textContent = 'v' + state.init.version;
   state.uiMode = state.init.config?.appearance?.uiMode || 'simple';
   syncModeButtons();
   const mt = state.init.config?.appearance?.mainTheme || 'obsidian-brass';

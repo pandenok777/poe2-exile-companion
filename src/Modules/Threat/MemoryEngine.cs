@@ -51,6 +51,10 @@ public sealed class Offsets
     public int Ritual_WindowIsVisible { get; set; } = 0x28;
     public int Ritual_ItemsVectorOffset { get; set; } = 0xE0;
 
+    // Verified live Player component offsets (PoE 2 Build 333965: PlayerComp+0x1E0 = uint XP, +0x20C = byte Level)
+    public int Player_Experience { get; set; } = 0x1E0;
+    public int Player_Level { get; set; } = 0x20C;
+
     public static Offsets Load(string path)
     {
         if (!File.Exists(path)) return new Offsets();
@@ -549,6 +553,8 @@ public sealed class ThreatScanResult
 
 public sealed record WorldDropItem(uint EntityId, string MetaPath, string RuBaseName, string ArtPath, int StackSize);
 
+public sealed record PlayerProgressResult(bool Ok, int Level, uint Xp, string? Error = null);
+
 public sealed class ThreatScanner
 {
     private readonly Offsets _o;
@@ -592,6 +598,25 @@ public sealed class ThreatScanner
         r.ManaCurrent = mpCur; r.ManaTotal = mpTot; r.ManaPercent = mpPct;
         r.Ok = hpTot > 0;
         return r;
+    }
+
+    public PlayerProgressResult ReadPlayerProgress()
+    {
+        long area = GetAreaInstance(out var err);
+        if (area == 0) return new PlayerProgressResult(false, 0, 0, err);
+        long player = _m.ReadPtr(area + _o.AreaInstance_LocalPlayer);
+        if (!_m.IsReadable(player)) return new PlayerProgressResult(false, 0, 0, "Персонаж не найден");
+        long details = _m.ReadPtr(player + _o.Entity_EntityDetailsPtr);
+        if (!_m.IsReadable(details)) return new PlayerProgressResult(false, 0, 0, "EntityDetails недоступен");
+        var comps = ResolveComponents(player, details);
+        if (!comps.TryGetValue("Player", out long pComp) || !_m.IsReadable(pComp))
+            return new PlayerProgressResult(false, 0, 0, "Компонент Player не найден");
+
+        uint xp = unchecked((uint)_m.ReadInt(pComp + _o.Player_Experience));
+        int lvl = _m.ReadByte(pComp + _o.Player_Level);
+        if (lvl < 1 || lvl > 100)
+            return new PlayerProgressResult(false, lvl, xp, $"Неожиданный уровень ({lvl})");
+        return new PlayerProgressResult(true, lvl, xp);
     }
 
     private void ReadVital(long addr, out int current, out int total, out double percent)
@@ -727,7 +752,7 @@ public sealed class ThreatScanner
                 if (itemComps.TryGetValue("Stack", out long stackComp) && _m.IsReadable(stackComp))
                 {
                     int sz = _m.ReadInt(stackComp + 0x18);
-                    if (sz >= 1 && sz <= 50000) stackSize = sz;
+                    if (sz >= 1 && sz <= 500000) stackSize = sz;
                 }
 
                 list.Add(new WorldDropItem(entityId, itemMeta, ruName, artPath, stackSize));

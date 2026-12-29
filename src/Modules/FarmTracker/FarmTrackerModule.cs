@@ -26,6 +26,12 @@ public sealed class FarmMapRun
     public List<string> TabletsUsed { get; set; } = new();
     public double CostDiv { get; set; }
     public double RevenueDiv { get; set; }
+    public long GoldFound { get; set; }
+    public long XpGained { get; set; }
+    public int StartLevel { get; set; }
+    public int EndLevel { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public uint StartXp { get; set; }
     public List<string> LootNotes { get; set; } = new();
     public double ProfitDiv => Math.Round(RevenueDiv - CostDiv, 3);
 }
@@ -54,6 +60,31 @@ public sealed class FarmTrackerModule : ICompanionModule
         "Ритуал", "Разлом", "Делириум", "Экспедиция", "Бездна", "Босс", "Башня", "Сехемы", "Ультиматум"
     };
 
+    // Total XP thresholds for levels 1..100 (PoE 2)
+    private static readonly long[] LevelXpTable =
+    {
+        0, 0, 525, 1760, 3781, 7184, 12186, 19324, 29377, 43181, 61693,
+        85990, 117506, 157384, 207736, 269997, 346462, 439268, 551295, 685171, 843709,
+        1030734, 1249629, 1504995, 1800847, 2142652, 2535122, 2984677, 3496798, 4080655, 4742836,
+        5490247, 6334393, 7283446, 8384398, 9541110, 10874351, 12361842, 14018289, 15859432, 17905634,
+        20171471, 22679999, 25456123, 28517857, 31897771, 35621447, 39721017, 44225461, 49176560, 54607467,
+        60565335, 67094245, 74247659, 82075627, 90631041, 99984974, 110197515, 121340161, 133497202, 146749362,
+        161191120, 176922628, 194049893, 212684946, 232956711, 255001620, 278952403, 304972236, 333233648, 363906163,
+        397194041, 433312945, 472476370, 514937180, 560961898, 610815862, 664824416, 723298169, 786612664, 855129128,
+        929261318, 1009443795, 1096169525, 1189918242, 1291270350, 1400795257, 1519130326, 1646943474, 1784977296, 1934009687,
+        2094900291, 2268549086, 2455921256, 2658074992, 2876116901, 3082125425, 3388225535, 3722727219, 4088524209, 4250334444
+    };
+
+    private static (double Pct, long XpToNext) ComputeLevelProgress(int level, uint xp)
+    {
+        if (level < 1 || level >= 100) return (level >= 100 ? 100.0 : 0.0, 0);
+        long curMin = LevelXpTable[level];
+        long nextMin = LevelXpTable[level + 1];
+        long span = Math.Max(1, nextMin - curMin);
+        long into = Math.Clamp((long)xp - curMin, 0, span);
+        return (Math.Round(into * 100.0 / span, 1), Math.Max(0, nextMin - (long)xp));
+    }
+
     private ModuleContext _ctx = null!;
     private string _statsPath = "";
     private FarmStatsStore _store = new();
@@ -68,6 +99,11 @@ public sealed class FarmTrackerModule : ICompanionModule
     private uint _lastAreaHash;
     private string _autoLootStatus = "Ожидание карты...";
     private int _autoLootCountCurrentMap;
+    private bool _playerOk;
+    private int _playerLevel;
+    private uint _playerXp;
+    private double _playerLevelPct;
+    private long _playerXpToNext;
     private System.Threading.Timer? _pollTimer;
     private readonly object _lock = new();
 
@@ -111,7 +147,7 @@ public sealed class FarmTrackerModule : ICompanionModule
             }
         });
 
-        _pollTimer = new System.Threading.Timer(_ => PollClientLogSafe(), null, 2000, 1500);
+        _pollTimer = new System.Threading.Timer(_ => PollClientLogSafe(), null, 1500, 1000);
         return Task.CompletedTask;
     }
 
@@ -238,12 +274,20 @@ public sealed class FarmTrackerModule : ICompanionModule
                     return Task.FromResult<object?>(new { ok = false, message = "PoE 2 не запущена или не подключена." });
                 var scanner = new ThreatScanner(offsets, mem);
                 var (ok, hash, lvl, items, note) = scanner.ScanWorldItems();
+                var prog = scanner.ReadPlayerProgress();
+                string xpInfo = "";
+                if (prog.Ok)
+                {
+                    var (pct, _) = ComputeLevelProgress(prog.Level, prog.Xp);
+                    xpInfo = $" · Персонаж: Ур.{prog.Level} ({pct:0.#}%, {prog.Xp:N0} XP)";
+                }
                 if (!ok)
-                    return Task.FromResult<object?>(new { ok = false, message = $"Ошибка чтения памяти: {note}" });
+                    return Task.FromResult<object?>(new { ok = false, message = $"Ошибка чтения памяти: {note}{xpInfo}" });
 
                 var artMap = BuildUniqueArtMap();
                 var sample = items.Take(8).Select(w =>
                 {
+                    if (IsGoldDrop(w)) return $"Золото ×{w.StackSize}";
                     var (name, chaos, _) = PriceWorldDrop(w, artMap);
                     return $"{name}{(w.StackSize > 1 ? $" ×{w.StackSize}" : "")} ({chaos:0.##} c)";
                 }).ToList();
@@ -251,7 +295,7 @@ public sealed class FarmTrackerModule : ICompanionModule
                 {
                     ok = true,
                     count = items.Count,
-                    message = $"Память ОК (зона ур.{lvl}, hash={hash}): {note}" + (sample.Count > 0 ? $" · Примеры: {string.Join(", ", sample)}" : " · На земле пока нет предметов.")
+                    message = $"Память ОК (зона ур.{lvl}, hash={hash}): {note}{xpInfo}" + (sample.Count > 0 ? $" · Примеры: {string.Join(", ", sample)}" : " · На земле пока нет предметов.")
                 });
             }
             catch (Exception ex)
@@ -374,6 +418,7 @@ public sealed class FarmTrackerModule : ICompanionModule
             return;
         }
 
+        bool skipWorldItems;
         lock (_lock)
         {
             // Авто-завершение карты, если игрок вернулся в Убежище и находится там > 90 сек
@@ -382,10 +427,10 @@ public sealed class FarmTrackerModule : ICompanionModule
                 FinalizeCurrentRunLocked();
                 SaveStatsLocked();
             }
-            if (_inHideout || _currentRun is null)
+            skipWorldItems = _inHideout || _currentRun is null;
+            if (skipWorldItems)
             {
                 _autoLootStatus = _inHideout ? "В убежище (пауза)" : "Ожидание входа на карту...";
-                return;
             }
         }
 
@@ -400,6 +445,35 @@ public sealed class FarmTrackerModule : ICompanionModule
                 return;
             }
             var scanner = new ThreatScanner(offsets, mem);
+
+            // Всегда читаем текущий уровень и XP персонажа (даже в убежище — чтобы UI показывал актуальный прогресс)
+            var prog = scanner.ReadPlayerProgress();
+            if (prog.Ok)
+            {
+                var (pct, xpNext) = ComputeLevelProgress(prog.Level, prog.Xp);
+                lock (_lock)
+                {
+                    _playerOk = true;
+                    _playerLevel = prog.Level;
+                    _playerXp = prog.Xp;
+                    _playerLevelPct = pct;
+                    _playerXpToNext = xpNext;
+
+                    if (_currentRun is not null && !_inHideout)
+                    {
+                        if (_currentRun.StartXp == 0)
+                        {
+                            _currentRun.StartXp = prog.Xp;
+                            _currentRun.StartLevel = prog.Level;
+                        }
+                        _currentRun.EndLevel = prog.Level;
+                        _currentRun.XpGained = (long)prog.Xp - (long)_currentRun.StartXp;
+                    }
+                }
+            }
+
+            if (skipWorldItems) return;
+
             var (ok, areaHash, _, drops, note) = scanner.ScanWorldItems();
             if (!ok)
             {
@@ -421,10 +495,19 @@ public sealed class FarmTrackerModule : ICompanionModule
                 }
 
                 int addedNow = 0;
+                bool goldAdded = false;
                 foreach (var w in drops)
                 {
                     // Строгая дедупликация по уникальному EntityId: неподнятый предмет никогда не засчитается дважды!
                     if (!_seenDropIds.Add(w.EntityId)) continue;
+
+                    // Отдельный учёт выпавшего золота (не смешиваем с торговым профитом в хаосах/дивайнах)
+                    if (IsGoldDrop(w))
+                    {
+                        _currentRun.GoldFound += Math.Max(1, w.StackSize);
+                        goldAdded = true;
+                        continue;
+                    }
 
                     var (name, chaosVal, divVal) = PriceWorldDrop(w, artMap);
                     if (chaosVal < minChaos || divVal <= 0) continue;
@@ -438,14 +521,26 @@ public sealed class FarmTrackerModule : ICompanionModule
                     addedNow++;
                 }
 
-                if (addedNow > 0) SaveStatsLocked();
-                _autoLootStatus = $"Авто-лут ВКЛ · Учтено на карте: {_autoLootCountCurrentMap} поз. (без дублей)";
+                if (addedNow > 0 || goldAdded) SaveStatsLocked();
+                _autoLootStatus = $"Авто-лут ВКЛ · Учтено на карте: {_autoLootCountCurrentMap} поз. · Золото: {_currentRun.GoldFound:N0}";
             }
         }
         catch (Exception ex)
         {
             _autoLootStatus = $"Ошибка авто-лута: {ex.Message}";
         }
+    }
+
+    private static bool IsGoldDrop(WorldDropItem w)
+    {
+        if (!string.IsNullOrEmpty(w.RuBaseName) &&
+            (w.RuBaseName.Equals("Золото", StringComparison.OrdinalIgnoreCase) ||
+             w.RuBaseName.Equals("Gold", StringComparison.OrdinalIgnoreCase)))
+            return true;
+        if (!string.IsNullOrEmpty(w.MetaPath) &&
+            w.MetaPath.EndsWith("/Gold", StringComparison.OrdinalIgnoreCase))
+            return true;
+        return false;
     }
 
     private (string Name, double Chaos, double Div) PriceWorldDrop(WorldDropItem w, Dictionary<string, PriceItem> uniqueByArt)
@@ -682,9 +777,17 @@ public sealed class FarmTrackerModule : ICompanionModule
         double totalProfit = runs.Sum(r => r.ProfitDiv);
         double totalRevenue = runs.Sum(r => r.RevenueDiv);
         double totalCost = runs.Sum(r => r.CostDiv);
+        long totalGold = runs.Sum(r => r.GoldFound);
+        long totalXp = runs.Sum(r => r.XpGained);
         int totalDeaths = runs.Sum(r => r.Deaths);
         double avgSec = runs.Count > 0 ? totalMapSec / runs.Count : 0;
         double divPerHour = totalMapSec >= 60 ? (totalProfit / (totalAllSec / 3600.0)) : 0;
+        double goldPerHour = totalMapSec >= 60 ? (totalGold / (totalAllSec / 3600.0)) : 0;
+        double goldPerMap = runs.Count > 0 ? (double)totalGold / runs.Count : 0;
+        double xpPerHour = totalMapSec >= 60 ? (totalXp / (totalAllSec / 3600.0)) : 0;
+        double xpPerMap = runs.Count > 0 ? (double)totalXp / runs.Count : 0;
+        double surviveRatePct = runs.Count > 0 ? Math.Round(100.0 * runs.Count(r => r.Deaths == 0) / runs.Count, 1) : 100.0;
+        double bestRunProfitDiv = runs.Count > 0 ? Math.Round(runs.Max(r => r.ProfitDiv), 2) : 0;
         double hideoutPct = Math.Round(100.0 * totalHideSec / totalAllSec, 1);
 
         // Разбивка по активностям
@@ -695,6 +798,8 @@ public sealed class FarmTrackerModule : ICompanionModule
             {
                 double sec = Math.Max(60, g.Sum(x => x.Run.ActiveSeconds));
                 double prof = g.Sum(x => x.Run.ProfitDiv);
+                long gold = g.Sum(x => x.Run.GoldFound);
+                long xp = g.Sum(x => x.Run.XpGained);
                 return new
                 {
                     name = g.Key,
@@ -702,6 +807,10 @@ public sealed class FarmTrackerModule : ICompanionModule
                     avgMin = Math.Round(g.Average(x => x.Run.ActiveSeconds) / 60.0, 1),
                     profitDiv = Math.Round(prof, 2),
                     divPerHour = Math.Round(prof / (sec / 3600.0), 2),
+                    goldTotal = gold,
+                    goldPerHour = Math.Round(gold / (sec / 3600.0), 0),
+                    xpTotal = xp,
+                    xpPerHour = Math.Round(xp / (sec / 3600.0), 0),
                     deathsPerMap = Math.Round(g.Average(x => (double)x.Run.Deaths), 2)
                 };
             })
@@ -716,13 +825,17 @@ public sealed class FarmTrackerModule : ICompanionModule
             {
                 double sec = Math.Max(60, g.Sum(r => r.ActiveSeconds));
                 double prof = g.Sum(r => r.ProfitDiv);
+                long gold = g.Sum(r => r.GoldFound);
+                long xp = g.Sum(r => r.XpGained);
                 return new
                 {
                     tier = $"T{g.Key}",
                     count = g.Count(),
                     avgMin = Math.Round(g.Average(r => r.ActiveSeconds) / 60.0, 1),
                     profitDiv = Math.Round(prof, 2),
-                    divPerHour = Math.Round(prof / (sec / 3600.0), 2)
+                    divPerHour = Math.Round(prof / (sec / 3600.0), 2),
+                    goldPerHour = Math.Round(gold / (sec / 3600.0), 0),
+                    xpPerHour = Math.Round(xp / (sec / 3600.0), 0)
                 };
             })
             .ToList();
@@ -731,7 +844,7 @@ public sealed class FarmTrackerModule : ICompanionModule
         var recs = new List<object>();
         if (runs.Count < 3)
         {
-            recs.Add(new { type = "info", title = "Сбор базовой статистики", text = $"Пробегите ещё {3 - runs.Count} карт(ы) и фиксируйте крупный лут — трекер сам рассчитает, какая активность и тир приносят вам максимум div/час." });
+            recs.Add(new { type = "info", title = "Сбор базовой статистики", text = $"Пробегите ещё {3 - runs.Count} карт(ы) — трекер сам рассчитает, какая активность и тир приносят вам максимум div/ч, XP/ч и золота/ч." });
         }
         else
         {
@@ -741,8 +854,30 @@ public sealed class FarmTrackerModule : ICompanionModule
                 recs.Add(new
                 {
                     type = "good",
-                    title = $"Лучшая активность: {bestAct.name}",
-                    text = $"Приносит {bestAct.divPerHour:0.##} div/ч за {bestAct.count} карт (ср. время {bestAct.avgMin:0.#} мин). Выгоднее фокусировать плитки и башни именно на ней."
+                    title = $"Лучший профит: {bestAct.name}",
+                    text = $"Приносит {bestAct.divPerHour:0.##} div/ч за {bestAct.count} карт (ср. время {bestAct.avgMin:0.#} мин). Выгоднее фокусировать плитки именно на ней."
+                });
+            }
+
+            var bestXpAct = byActivity.Where(a => a.count >= 2 && a.xpPerHour > 0).OrderByDescending(a => a.xpPerHour).FirstOrDefault();
+            if (bestXpAct is not null)
+            {
+                recs.Add(new
+                {
+                    type = "info",
+                    title = $"Лучший опыт (XP): {bestXpAct.name}",
+                    text = $"Даёт {bestXpAct.xpPerHour / 1_000_000.0:0.##}M XP/ч за {bestXpAct.count} карт (смертей/карту: {bestXpAct.deathsPerMap:0.##})."
+                });
+            }
+
+            var bestGoldAct = byActivity.Where(a => a.count >= 2 && a.goldPerHour > 0).OrderByDescending(a => a.goldPerHour).FirstOrDefault();
+            if (bestGoldAct is not null)
+            {
+                recs.Add(new
+                {
+                    type = "good",
+                    title = $"Больше всего золота: {bestGoldAct.name}",
+                    text = $"В среднем {bestGoldAct.goldPerHour / 1000.0:0.#}k золота/ч ({bestGoldAct.goldTotal:N0} золота за {bestGoldAct.count} карт)."
                 });
             }
 
@@ -793,7 +928,16 @@ public sealed class FarmTrackerModule : ICompanionModule
             divToChaos = Math.Round(_ctx.Economy.Current.DivineToChaos, 1),
             allActivities = AllActivities,
             inHideout = _inHideout,
+            totalHideoutSeconds = Math.Round(_store.TotalHideoutSeconds, 1),
             currentRun = _currentRun,
+            player = new
+            {
+                ok = _playerOk,
+                level = _playerLevel,
+                xp = _playerXp,
+                levelPct = _playerLevelPct,
+                xpToNext = _playerXpToNext
+            },
             lastPricedItem = _lastPricedItem,
             lastPricedDiv = Math.Round(_lastPricedDiv, 3),
             kpi = new
@@ -807,12 +951,21 @@ public sealed class FarmTrackerModule : ICompanionModule
                 totalCostDiv = Math.Round(totalCost, 2),
                 divPerHour = Math.Round(divPerHour, 2),
                 chaosPerHour = Math.Round(divPerHour * Math.Max(1.0, _ctx.Economy.Current.DivineToChaos), 0),
+                totalGold,
+                goldPerHour = Math.Round(goldPerHour, 0),
+                goldPerMap = Math.Round(goldPerMap, 0),
+                totalXp,
+                xpPerHour = Math.Round(xpPerHour, 0),
+                xpPerMap = Math.Round(xpPerMap, 0),
+                surviveRatePct,
+                bestRunProfitDiv,
                 totalDeaths
             },
             byActivity,
             byTier,
             recommendations = recs,
-            recentRuns = runs.Take(25).ToList()
+            recentRuns = runs.Take(25).ToList(),
+            allRuns = runs.Take(200).ToList()
         };
     }
 
