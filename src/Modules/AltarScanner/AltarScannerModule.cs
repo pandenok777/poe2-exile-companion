@@ -744,6 +744,8 @@ public sealed class AltarScannerModule : ICompanionModule
             }
 
             var sorted = items.OrderByDescending(x => x.PriceDiv).ThenBy(x => x.Name).ToList();
+            if (sorted.Count > 0)
+                _ctx.Events.Publish(new AltarDetectedEvent(sorted.Count, sorted[0].PriceDiv));
             return (true, true, sorted, $"Дары · {tributeLabel}{sorted.Count} поз. (из памяти)");
         }
         catch (Exception ex)

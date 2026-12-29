@@ -30,6 +30,8 @@ public interface IEventBus
 public record PriceOverlayOpenedEvent(bool IsOpen);
 public record GameFocusChangedEvent(bool IsGameFocused, int ProcessId);
 public record ThemeChangedEvent(string Slot, string ThemeId);
+public record AltarDetectedEvent(int ItemCount, double TopItemDiv);
+public record PriceCheckedEvent(string ItemName, double EstimatedDiv, bool IsWaystone, bool IsTablet);
 
 public interface IUiPushChannel
 {

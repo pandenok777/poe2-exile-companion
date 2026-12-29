@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="460" viewBox="0 0 960 460">
+  <defs>
+    <linearGradient id="bg3" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0E1117"/>
+      <stop offset="100%" stop-color="#151A23"/>
+    </linearGradient>
+  </defs>
+  <rect width="960" height="460" rx="14" fill="url(#bg3)" stroke="#2A3140" stroke-width="1.5"/>
+
+  <!-- Left: Campaign Tracker Overlay + Checklist -->
+  <g transform="translate(24,24)">
+    <rect width="456" height="412" rx="10" fill="#161B24" stroke="#2A3140"/>
+    <text x="16" y="30" fill="#EAE4D7" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700">Трекер кампании (Акты 1–6)</text>
+    <text x="16" y="50" fill="#9CA3AF" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">Авто-определение зоны и выполненных квестов через Client.txt</text>
+
+    <!-- Overlay preview box -->
+    <rect x="16" y="66" width="424" height="160" rx="6" fill="#0B0D12" stroke="#D4A853" stroke-width="1.5"/>
+    <text x="28" y="88" fill="#D4A853" font-family="Consolas, monospace" font-size="13" font-weight="700">АКТ 1 (Норма)  [6/10]</text>
+    <text x="352" y="88" fill="#9CA3AF" font-family="Consolas, monospace" font-size="12">00:42:18</text>
+    <text x="28" y="108" fill="#EAE4D7" font-family="Consolas, monospace" font-size="11.5">Зона: Охотничьи угодья (Hunting Grounds)</text>
+    <text x="28" y="128" fill="#38BDF8" font-family="Consolas, monospace" font-size="11.5">→ Ищите арену с колоколом; выход к Фрейторну по краю.</text>
+    <text x="28" y="154" fill="#EAE4D7" font-family="Consolas, monospace" font-size="11.5">• Убить Воронку [+2 очка умений]</text>
+    <text x="28" y="176" fill="#EAE4D7" font-family="Consolas, monospace" font-size="11.5">• Ритуалы Фрейторна [+30 к Духу]</text>
+    <text x="28" y="198" fill="#EAE4D7" font-family="Consolas, monospace" font-size="11.5">• Усадьба Огхэма — Лютня Уны [+2 очка умений]</text>
+
+    <!-- Feature badges -->
+    <text x="16" y="252" fill="#D4A853" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700">Что умеет модуль:</text>
+    <text x="16" y="276" fill="#CBD5E1" font-family="Segoe UI, Arial, sans-serif" font-size="12">✓ Автоматически скрывает пройденные сюжетные квесты</text>
+    <text x="16" y="298" fill="#CBD5E1" font-family="Segoe UI, Arial, sans-serif" font-size="12">✓ Режим «Только постоянные бонусы» (+очки, дух, резисты)</text>
+    <text x="16" y="320" fill="#CBD5E1" font-family="Segoe UI, Arial, sans-serif" font-size="12">✓ Подсказки генерации локаций (Layout Hints) в оверлее</text>
+    <text x="16" y="342" fill="#CBD5E1" font-family="Segoe UI, Arial, sans-serif" font-size="12">✓ Кнопка «Vendor Regex» под текущий акт в 1 клик</text>
+    <text x="16" y="364" fill="#CBD5E1" font-family="Segoe UI, Arial, sans-serif" font-size="12">✓ Вкл/Выкл, прозрачность, сброс «Новый персонаж»</text>
+  </g>
+
+  <!-- Right: Price Checker 2.1 Popup Prototype -->
+  <g transform="translate(500,24)">
+    <rect width="436" height="412" rx="10" fill="#131720" stroke="#D4A853" stroke-width="1.5"/>
+    <rect x="0" y="0" width="436" height="5" rx="2" fill="#F59E0B"/>
+    <text x="16" y="30" fill="#FFE8A3" font-family="Georgia, serif" font-size="16" font-weight="700">Прайс-чекер 2.1 · Крафт + Билд + Плитки</text>
+    <text x="16" y="50" fill="#9CA3AF" font-family="Segoe UI, Arial, sans-serif" font-size="12">Звенящий посох (Chiming Staff) · ilvl 84 · 2S</text>
+
+    <!-- Price Bar -->
+    <rect x="16" y="64" width="404" height="54" rx="6" fill="#1A202D"/>
+    <text x="28" y="84" fill="#9CA3AF" font-family="Segoe UI, Arial, sans-serif" font-size="10.5">Рынок (Trade2)</text>
+    <text x="28" y="106" fill="#D4A853" font-family="Consolas, monospace" font-size="18" font-weight="700">3.8 div</text>
+    <text x="168" y="84" fill="#9CA3AF" font-family="Segoe UI, Arial, sans-serif" font-size="10.5">Быстро (-15%)</text>
+    <text x="168" y="106" fill="#34D399" font-family="Consolas, monospace" font-size="18" font-weight="700">3.2 div</text>
+    <text x="302" y="98" fill="#A7F3D0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">Высокая (42)</text>
+
+    <!-- NEW Insights Box -->
+    <rect x="16" y="130" width="404" height="72" rx="6" fill="#1B222F" stroke="#D4A853" stroke-opacity="0.6"/>
+    <text x="28" y="151" fill="#93C5FD" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="600">🛠 Крафт: 2P + 2S · открыто: 1P / 1S (можно Exalt/Omen) · T1–T2: 3</text>
+    <text x="28" y="172" fill="#34D399" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="700">🎯 Билд (Чары / ES): 86/100 · Апгрейд [+Уровень чар, Крит, Мана]</text>
+    <text x="28" y="192" fill="#F59E0B" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">⚡ Для плиток и карт: авто-оценка [0–100] по Quantity / Rarity / +Mod</text>
+
+    <!-- Mods list -->
+    <text x="16" y="226" fill="#9CA3AF" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="700">ТОЧНЫЕ СВОЙСТВА И ВКЛАД В ЦЕНУ:</text>
+    <rect x="16" y="236" width="404" height="28" rx="4" fill="#181D27"/>
+    <text x="26" y="254" fill="#EAE4D7" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">☑ [P1] +5 к уровню всех умений чар</text>
+    <text x="350" y="254" fill="#34D399" font-family="Consolas, monospace" font-size="11.5" font-weight="700">+2.4 div</text>
+
+    <rect x="16" y="270" width="404" height="28" rx="4" fill="#181D27"/>
+    <text x="26" y="288" fill="#EAE4D7" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">☑ [S1] 78% повышение шанса крита для чар</text>
+    <text x="350" y="288" fill="#34D399" font-family="Consolas, monospace" font-size="11.5" font-weight="700">+0.9 div</text>
+
+    <rect x="16" y="304" width="404" height="28" rx="4" fill="#181D27"/>
+    <text x="26" y="322" fill="#EAE4D7" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">☑ [S2] +30% к бонусу крит. урона чар</text>
+    <text x="350" y="322" fill="#34D399" font-family="Consolas, monospace" font-size="11.5" font-weight="700">+0.5 div</text>
+
+    <!-- Footer buttons -->
+    <rect x="16" y="366" width="90" height="28" rx="5" fill="#D4A853"/>
+    <text x="41" y="384" fill="#111" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="700">Trade2</text>
+    <rect x="114" y="366" width="104" height="28" rx="5" fill="#232A38"/>
+    <text x="130" y="384" fill="#EAE4D7" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">↻ Пересчитать</text>
+    <rect x="226" y="366" width="96" height="28" rx="5" fill="#232A38"/>
+    <text x="244" y="384" fill="#EAE4D7" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">📊 Анализ</text>
+    <rect x="330" y="366" width="90" height="28" rx="5" fill="#232A38"/>
+    <text x="358" y="384" fill="#EAE4D7" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">Wiki</text>
+  </g>
+</svg>

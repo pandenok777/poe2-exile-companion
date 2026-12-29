@@ -84,6 +84,10 @@ public sealed class PriceCheckResult
     public List<TradeListing> Listings { get; set; } = new();
     public List<PriceBucket> Histogram { get; set; } = new();
     public List<ChanceOutcome> ChanceOutcomes { get; set; } = new();
+    public string CraftSummary { get; set; } = "";
+    public string BuildMatchSummary { get; set; } = "";
+    public int BuildMatchScore { get; set; }
+    public string TabletMapSummary { get; set; } = "";
 }
 
 public static class ItemTextParser
@@ -825,9 +829,163 @@ public sealed class PriceCheckerModule : ICompanionModule
         var result = await EstimateAsync(parsed, _lastFilterOpts);
         if (Interlocked.Read(ref _checkSeq) != mySeq) return; // Superseded by a newer check!
         result.WikiUrl = wikiUrl;
+        EnrichInsights(result);
         RecordHistory(result);
+        bool isWs = parsed.WaystoneTier > 0 || parsed.ItemClass.Contains("Waystone", StringComparison.OrdinalIgnoreCase) || parsed.ItemClass.Contains("Камни пути", StringComparison.OrdinalIgnoreCase);
+        bool isTb = parsed.UsesRemaining > 0 || parsed.ItemClass.Contains("Tablet", StringComparison.OrdinalIgnoreCase) || parsed.ItemClass.Contains("Плитк", StringComparison.OrdinalIgnoreCase);
+        _ctx.Events.Publish(new PriceCheckedEvent(
+            string.IsNullOrWhiteSpace(parsed.Name) ? parsed.BaseType : parsed.Name,
+            result.EstimatedDiv, isWs, isTb));
         _overlay?.ShowResult(cursorPos, result);
     }
+
+    private void EnrichInsights(PriceCheckResult res)
+    {
+        var it = res.Item;
+        if (it is null) return;
+
+        bool isWaystone = it.WaystoneTier > 0 || it.ItemClass.Contains("Waystone", StringComparison.OrdinalIgnoreCase) || it.ItemClass.Contains("Камни пути", StringComparison.OrdinalIgnoreCase);
+        bool isTablet = it.UsesRemaining > 0 || it.ItemClass.Contains("Tablet", StringComparison.OrdinalIgnoreCase) || it.ItemClass.Contains("Плитк", StringComparison.OrdinalIgnoreCase);
+
+        // 1. Оценка Waystones и Precursor Tablets по ключевым модам
+        if (isTablet || isWaystone)
+        {
+            int score = 0;
+            var perks = new List<string>();
+            foreach (var m in it.Mods)
+            {
+                var low = m.RawText.ToLowerInvariant();
+                if (low.Contains("количество предмет") || low.Contains("quantity of items") || low.Contains("item quantity")) { score += 35; perks.Add("Quantity"); }
+                if (low.Contains("редкость предмет") || low.Contains("rarity of items") || low.Contains("item rarity")) { score += 25; perks.Add("Rarity"); }
+                if (low.Contains("случайное свойство") || low.Contains("additional random")) { score += 30; perks.Add("+Mod"); }
+                if (low.Contains("размер групп") || low.Contains("pack size")) { score += 20; perks.Add("PackSize"); }
+                if (low.Contains("редких монстр") || low.Contains("rare monsters")) { score += 20; perks.Add("Rares"); }
+                if (low.Contains("разлом") || low.Contains("breach") || low.Contains("ритуал") || low.Contains("ritual") || low.Contains("делириум") || low.Contains("delirium")) { score += 15; perks.Add("Лига"); }
+            }
+            if (isTablet && it.UsesRemaining >= 8) score += 15;
+            if (isWaystone && it.WaystoneTier >= 15) score += 15;
+            score = Math.Clamp(score, 0, 100);
+            string grade = score >= 70 ? "ТОП" : (score >= 40 ? "ХОРОШАЯ" : "ОБЫЧНАЯ");
+            string kind = isTablet ? "Плитка" : $"Карта T{it.WaystoneTier}";
+            var perkTxt = perks.Count > 0 ? $" ({string.Join(" + ", perks.Distinct().Take(4))})" : "";
+            res.TabletMapSummary = $"{kind}: {grade} [{score}/100]{perkTxt}";
+        }
+
+        // 2. Крафт-анализ (префиксы/суффиксы и открытые слоты для Rare/Magic экипировки)
+        if (!isWaystone && !isTablet && it.Rarity is "Rare" or "Magic" && it.Mods.Count > 0)
+        {
+            var explicitMods = it.Mods.Where(m => m.Domain is "explicit" or "fractured" or "desecrated").ToList();
+            int pCnt = explicitMods.Count(m => m.TierBadge != null && m.TierBadge.StartsWith("P", StringComparison.OrdinalIgnoreCase));
+            int sCnt = explicitMods.Count(m => m.TierBadge != null && m.TierBadge.StartsWith("S", StringComparison.OrdinalIgnoreCase));
+            int topTiers = explicitMods.Count(m => m.TierBadge is "P1" or "S1" or "P2" or "S2");
+            int maxSlots = it.Rarity == "Magic" ? 2 : 6;
+
+            if (pCnt > 0 || sCnt > 0)
+            {
+                int openP = Math.Max(0, (it.Rarity == "Magic" ? 1 : 3) - pCnt);
+                int openS = Math.Max(0, (it.Rarity == "Magic" ? 1 : 3) - sCnt);
+                string openTxt = (openP > 0 || openS > 0)
+                    ? $"открыто: {openP}P / {openS}S (можно Exalt/Omen)"
+                    : "6/6 забит";
+                res.CraftSummary = $"Крафт: {pCnt}P + {sCnt}S · {openTxt}" + (topTiers > 0 ? $" · T1–T2: {topTiers}" : "");
+            }
+            else if (explicitMods.Count > 0)
+            {
+                int free = Math.Max(0, maxSlots - explicitMods.Count);
+                res.CraftSummary = free > 0
+                    ? $"Крафт: ~{explicitMods.Count}/{maxSlots} модов · есть свободные слоты ({free})"
+                    : $"Крафт: {explicitMods.Count}/{maxSlots} модов (слоты заполнены)";
+            }
+
+            // 3. Сравнение с профилем билда (Build Compare)
+            var cfg = _ctx.Config.GetModuleSection(Id);
+            var buildProfile = cfg["buildProfile"]?.GetValue<string>() ?? "universal";
+            var weights = GetBuildKeywords(buildProfile);
+            int bScore = 0;
+            var matchedTags = new List<string>();
+            foreach (var m in it.Mods)
+            {
+                var low = m.RawText.ToLowerInvariant();
+                foreach (var (kw, tag, pts) in weights)
+                {
+                    if (low.Contains(kw, StringComparison.OrdinalIgnoreCase))
+                    {
+                        bScore += pts;
+                        if (!matchedTags.Contains(tag)) matchedTags.Add(tag);
+                        break;
+                    }
+                }
+            }
+            if (it.ItemLevel >= 82) bScore += 8;
+            res.BuildMatchScore = Math.Clamp(bScore, 0, 100);
+            if (res.BuildMatchScore > 0)
+            {
+                string verdict = res.BuildMatchScore >= 65 ? "Апгрейд / Топ под билд" : (res.BuildMatchScore >= 35 ? "Потенциал под билд" : "Слабо под билд");
+                res.BuildMatchSummary = $"Билд ({BuildProfileTitle(buildProfile)}): {res.BuildMatchScore}/100 · {verdict}" +
+                    (matchedTags.Count > 0 ? $" [{string.Join(", ", matchedTags.Take(4))}]" : "");
+            }
+        }
+    }
+
+    private static string BuildProfileTitle(string id) => id switch
+    {
+        "spell_es" => "Чары / ES",
+        "attack_life" => "Атака / HP",
+        "minion_spirit" => "Прислужники / Дух",
+        "bow_crit" => "Лук / Крит",
+        "melee_armour" => "Ближний бой",
+        _ => "Универсальный"
+    };
+
+    private static (string Kw, string Tag, int Pts)[] GetBuildKeywords(string profile) => profile switch
+    {
+        "spell_es" => new[]
+        {
+            ("к уровню всех", "+Уровень чар", 30), ("to level of all", "+Spell Lvl", 30),
+            ("энергетического щита", "ES", 22), ("energy shield", "ES", 22),
+            ("скорость сотворения", "Cast Speed", 20), ("cast speed", "Cast Speed", 20),
+            ("урона от чар", "Spell Dmg", 20), ("spell damage", "Spell Dmg", 20),
+            ("крит", "Крит", 18), ("critical", "Crit", 18),
+            ("сопротивлен", "Резист", 14), ("resistance", "Res", 14),
+            ("скорость передвижен", "MS", 22), ("movement speed", "MS", 22),
+            ("максимуму ман", "Мана", 12), ("maximum mana", "Mana", 12)
+        },
+        "minion_spirit" => new[]
+        {
+            ("дух", "Дух", 30), ("spirit", "Spirit", 30),
+            ("прислужник", "Прислужники", 28), ("minion", "Minions", 28),
+            ("к уровню всех", "+Уровень", 26), ("to level of all", "+Lvl", 26),
+            ("энергетического щита", "ES", 18), ("максимуму здоров", "HP", 18),
+            ("сопротивлен", "Резист", 15), ("скорость передвижен", "MS", 20)
+        },
+        "bow_crit" => new[]
+        {
+            ("к уровню всех", "+Уровень", 28), ("физического урона", "Физ урон", 24),
+            ("скорость атаки", "AS", 22), ("attack speed", "AS", 22),
+            ("крит", "Крит", 24), ("critical", "Crit", 24),
+            ("уклонен", "Уклонение", 16), ("evasion", "Evasion", 16),
+            ("максимуму здоров", "HP", 18), ("сопротивлен", "Резист", 14),
+            ("скорость передвижен", "MS", 22)
+        },
+        "melee_armour" => new[]
+        {
+            ("физического урона", "Физ урон", 26), ("скорость атаки", "AS", 22),
+            ("к уровню всех", "+Уровень", 24), ("максимуму здоров", "HP", 22),
+            ("брон", "Броня", 18), ("armour", "Armour", 18),
+            ("сопротивлен", "Резист", 16), ("скорость передвижен", "MS", 20)
+        },
+        _ => new[]
+        {
+            ("к уровню всех", "+Уровень", 28), ("to level of all", "+Lvl", 28),
+            ("скорость передвижен", "MS", 24), ("movement speed", "MS", 24),
+            ("дух", "Дух", 22), ("spirit", "Spirit", 22),
+            ("максимуму здоров", "HP", 18), ("maximum life", "HP", 18),
+            ("энергетического щита", "ES", 18), ("energy shield", "ES", 18),
+            ("крит", "Крит", 18), ("critical", "Crit", 18),
+            ("сопротивлен", "Резист", 15), ("resistance", "Res", 15),
+            ("редкость найденных", "IIR", 16), ("rarity of items", "IIR", 16)
+        }
+    };
 
     private static double ReadDoubleCfg(System.Text.Json.Nodes.JsonObject cfg, string key, double fallback)
     {

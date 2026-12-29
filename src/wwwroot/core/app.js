@@ -106,8 +106,11 @@
     if (state.activeModule === 'threat') await renderThreat(host);
     else if (state.activeModule === 'autofilter') await renderAutoFilter(host);
     else if (state.activeModule === 'pricechecker') await renderPriceChecker(host);
+    else if (state.activeModule === 'regexhelper') await renderRegexHelper(host);
     else if (state.activeModule === 'gametweaks') await renderGameTweaks(host);
     else if (state.activeModule === 'altarscanner') await renderAltarScanner(host);
+    else if (state.activeModule === 'farmtracker') await renderFarmTracker(host);
+    else if (state.activeModule === 'campaign') await renderCampaignTracker(host);
     else await renderSettings(host);
   }
 
@@ -416,6 +419,12 @@
           <div class="card-title">Основные параметры фильтра</div>
           <div class="grid-2">
             <div class="field">
+              <label>Быстрый этап игры (в 1 клик)</label>
+              <div class="row" style="gap:4px;flex-wrap:wrap;margin-bottom:6px">
+                ${[['campaign','Кампания'],['early_maps','T1–T10'],['t15_strict','T15+'],['uber_strict','Убер']].map(([pid, lbl]) =>
+                  `<button class="btn ${cfg.activeProfile === pid ? 'btn-primary' : ''}" data-quick-prof="${pid}" style="padding:3px 7px;font-size:11px">${lbl}</button>`
+                ).join('')}
+              </div>
               <label>Профиль активности</label>
               <select class="select" id="af-profile">
                 ${state.afData.profiles.map((p) => `<option value="${p.id}" ${p.id === cfg.activeProfile ? 'selected' : ''}>${p.name}</option>`).join('')}
@@ -433,6 +442,7 @@
           <div class="field" style="margin-top:10px;display:flex;flex-direction:column;gap:6px">
             <label><input type="checkbox" id="af-keep-unk" ${cfg.keepUnknownNewPatchItems !== false ? 'checked' : ''}/> Патч-защита: не скрывать новые неизвестные предметы до обновления базы</label>
             <label><input type="checkbox" id="af-lvl20-skills" ${cfg.highlightLvl20SkillGear !== false ? 'checked' : ''}/> <b>Умения 20 ур. → дорогой тир (S / S+):</b> только посохи/жезлы/скипетры ilvl 84+ (20 ур. умения, всех редкостей, без спама 18–19 ур.) + Uncut-камни 20 ур.</label>
+            <label><input type="checkbox" id="af-explicit-top" ${cfg.highlightExplicitTopMods !== false ? 'checked' : ''}/> <b>Опознанные джекпот-моды (HasExplicitMod):</b> подсвечивать 35% MS ботинки (Hellion's), T1 кастер/физ/дух роллы на опознанных вещах</label>
             <label><input type="checkbox" id="af-top-bases" ${cfg.highlightTopEndgameBases !== false ? 'checked' : ''}/> <b>Максимальные эндгейм-базы (ilvl 82+):</b> T1 базы оружия/брони, Breach Ring, топовые кольца/амулеты/пояса, Exceptional (Q21+, 2+ сокета 1H / 3+ 2H), фласки и обереги ilvl 83+</label>
           </div>
         </div>
@@ -769,6 +779,9 @@
       };
     });
 
+    host.querySelectorAll('[data-quick-prof]').forEach(b => {
+      b.onclick = () => { cfg.activeProfile = b.dataset.quickProf; ipc.call('autofilter.saveConfig', { activeProfile: cfg.activeProfile }); renderAutoFilter(host); };
+    });
     const profEl = document.getElementById('af-profile');
     if (profEl) profEl.onchange = () => { cfg.activeProfile = profEl.value; ipc.call('autofilter.saveConfig', { activeProfile: cfg.activeProfile }); renderAutoFilter(host); };
     const fsEl = document.getElementById('af-font-scale');
@@ -777,6 +790,8 @@
     if (unkEl) unkEl.onchange = () => { cfg.keepUnknownNewPatchItems = unkEl.checked; ipc.call('autofilter.saveConfig', { keepUnknownNewPatchItems: unkEl.checked }); };
     const lvl20El = document.getElementById('af-lvl20-skills');
     if (lvl20El) lvl20El.onchange = () => { cfg.highlightLvl20SkillGear = lvl20El.checked; ipc.call('autofilter.saveConfig', { highlightLvl20SkillGear: lvl20El.checked }); };
+    const expTopEl = document.getElementById('af-explicit-top');
+    if (expTopEl) expTopEl.onchange = () => { cfg.highlightExplicitTopMods = expTopEl.checked; ipc.call('autofilter.saveConfig', { highlightExplicitTopMods: expTopEl.checked }); };
     const topBasesEl = document.getElementById('af-top-bases');
     if (topBasesEl) topBasesEl.onchange = () => { cfg.highlightTopEndgameBases = topBasesEl.checked; ipc.call('autofilter.saveConfig', { highlightTopEndgameBases: topBasesEl.checked }); };
 
@@ -1061,9 +1076,19 @@
           <div class="card-title">Параметры оценки</div>
           <div class="grid-2">
             <div class="field"><label>Быстрая продажа (-%)</label><input class="input mono" id="pc-disc" type="number" value="${c.fastSaleDiscountPercent ?? 15}"/></div>
-            ${adv ? `<div class="field"><label>Множитель min ролла</label><input class="input mono" id="pc-mult" type="number" step="0.02" value="${c.statMinMultiplier ?? 0.88}"/></div>`
-                  : `<div class="field"><label>Как пользоваться</label><div class="screen-sub">Наведи курсор на вещь в PoE 2 и нажми <b>${hkInfo?.display || 'Ctrl+D'}</b></div></div>`}
+            <div class="field">
+              <label>Профиль вашего билда (Build Compare)</label>
+              <select class="select" id="pc-build-prof">
+                <option value="universal" ${(c.buildProfile || 'universal') === 'universal' ? 'selected' : ''}>Универсальный</option>
+                <option value="spell_es" ${c.buildProfile === 'spell_es' ? 'selected' : ''}>Чары / Энергощит (ES)</option>
+                <option value="attack_life" ${c.buildProfile === 'attack_life' ? 'selected' : ''}>Атака / Здоровье (HP)</option>
+                <option value="minion_spirit" ${c.buildProfile === 'minion_spirit' ? 'selected' : ''}>Прислужники / Дух</option>
+                <option value="bow_crit" ${c.buildProfile === 'bow_crit' ? 'selected' : ''}>Лук / Крит</option>
+                <option value="melee_armour" ${c.buildProfile === 'melee_armour' ? 'selected' : ''}>Ближний бой / Броня</option>
+              </select>
+            </div>
           </div>
+          ${adv ? `<div class="field" style="margin-top:8px"><label>Множитель min ролла</label><input class="input mono" id="pc-mult" type="number" step="0.02" value="${c.statMinMultiplier ?? 0.88}"/></div>` : ''}
           ${adv ? `
             <div class="row" style="margin-top:10px">
               <span class="screen-sub">Хоткей:</span>
@@ -1113,7 +1138,10 @@
       toast('Скин поп-апа переключён!');
     };
     document.getElementById('btn-save-pc').onclick = async () => {
-      const patch = { fastSaleDiscountPercent: +document.getElementById('pc-disc').value };
+      const patch = {
+        fastSaleDiscountPercent: +document.getElementById('pc-disc').value,
+        buildProfile: document.getElementById('pc-build-prof')?.value || 'universal'
+      };
       if (adv) {
         patch.statMinMultiplier = +document.getElementById('pc-mult').value;
         patch.hotkey = document.getElementById('pc-hk-key').value.trim().toUpperCase() || 'D';
@@ -1127,6 +1155,461 @@
       renderPriceChecker(host);
     };
     document.getElementById('btn-clear-hist').onclick = async () => { await ipc.call('pricecheck.clearHistory'); renderPriceChecker(host); };
+  }
+
+  // ==================== MODULE: REGEX HELPER (RU + EN) ====================
+  async function renderRegexHelper(host) {
+    const d = await ipc.call('regex.getConfig');
+    const c = d.config || {};
+    const catalog = d.catalog || [];
+    const lang = state.rxLang || c.lang || 'ru';
+    const tab = state.rxTab || 'waystones';
+    const selected = new Set(Array.isArray(c.selectedIds) ? c.selectedIds : ['ws_no_regen', 'ws_max_res', 'ws_temp_chains', 'ws_rarity']);
+    const minTier = c.minTier || '15+';
+    const savedPresets = Array.isArray(c.savedPresets) ? c.savedPresets : [];
+
+    const buildRegexString = () => {
+      const pick = (grp) => catalog.filter(t => t.group === grp && selected.has(t.id)).map(t => lang === 'ru' ? t.ru : t.en);
+      const parts = [];
+      if (tab === 'waystones') {
+        if (minTier === '16') parts.push(lang === 'ru' ? '"уровень камня пути: 16"' : '"waystone tier: 16"');
+        else if (minTier === '15+') parts.push(lang === 'ru' ? '"уровень камня пути: (15|16)"' : '"waystone tier: (15|16)"');
+        else if (minTier === '14+') parts.push(lang === 'ru' ? '"уровень камня пути: (14|15|16)"' : '"waystone tier: (14|15|16)"');
+        const bad = pick('ws_bad');
+        const good = pick('ws_good');
+        if (bad.length > 0) parts.push(`"!${bad.join('|')}"`);
+        if (good.length > 0) parts.push(`"${good.join('|')}"`);
+      } else if (tab === 'tablets') {
+        const tb = pick('tablet');
+        if (tb.length > 0) parts.push(`"${tb.join('|')}"`);
+      } else {
+        const vn = pick('vendor');
+        if (vn.length > 0) parts.push(`"${vn.join('|')}"`);
+      }
+      return parts.join(' ');
+    };
+
+    const rxStr = buildRegexString();
+    const rxLen = rxStr.length;
+    const overLimit = rxLen > 250;
+
+    const renderGroup = (grp, title, accentCol) => {
+      const items = catalog.filter(t => t.group === grp);
+      return `
+        <div class="card" style="margin-bottom:10px">
+          <div class="card-title" style="color:${accentCol || 'var(--accent)'}">${title}</div>
+          <div class="grid-2" style="gap:6px">
+            ${items.map(t => `
+              <label class="row" style="gap:6px;cursor:pointer;font-size:12px" title="${t.tip} (${lang === 'ru' ? t.ru : t.en})">
+                <input type="checkbox" class="rx-cb" data-rx-id="${t.id}" ${selected.has(t.id) ? 'checked' : ''}/>
+                <span>${t.label}</span>
+              </label>`).join('')}
+          </div>
+        </div>`;
+    };
+
+    host.innerHTML = `
+      <div class="screen-head">
+        <div>
+          <div class="screen-title">Конструктор Regex (RU / EN)</div>
+          <div class="screen-sub">Отметьте нужные моды галочками — программа соберёт рабочий regex под ваш язык клиента PoE 2</div>
+        </div>
+        <div class="row" style="gap:6px">
+          <button class="btn ${lang === 'ru' ? 'btn-primary' : ''}" id="rx-lang-ru">Русский (RU)</button>
+          <button class="btn ${lang === 'en' ? 'btn-primary' : ''}" id="rx-lang-en">English (EN)</button>
+        </div>
+      </div>
+
+      <div class="card card-gold" style="margin-bottom:12px">
+        <div class="card-title">
+          <span>Готовая строка поиска (Ctrl+V в тайнике или у торговца)</span>
+          <span class="mono" style="color:${overLimit ? '#F87171' : 'var(--ok)'}">${rxLen} / 250 симв.${overLimit ? ' (превышен лимит PoE 2!)' : ''}</span>
+        </div>
+        <div class="row" style="gap:8px">
+          <input class="input mono" id="rx-output" style="flex:1;font-size:12.5px" value="${rxStr.replace(/"/g, '&quot;')}" readonly/>
+          <button class="btn btn-primary" id="rx-copy">Скопировать</button>
+          <button class="btn" id="rx-save-preset">Сохранить пресет</button>
+          <button class="btn" id="rx-clear">Сброс</button>
+        </div>
+      </div>
+
+      <div class="tabs" style="margin-bottom:10px">
+        <button class="tab-btn ${tab === 'waystones' ? 'active' : ''}" data-rxtab="waystones">Камни пути (Waystones)</button>
+        <button class="tab-btn ${tab === 'tablets' ? 'active' : ''}" data-rxtab="tablets">Плитки Предтеч (Tablets)</button>
+        <button class="tab-btn ${tab === 'vendor' ? 'active' : ''}" data-rxtab="vendor">Вендоры и Прокачка</button>
+      </div>
+
+      ${tab === 'waystones' ? `
+        <div class="card" style="margin-bottom:10px">
+          <div class="row" style="gap:10px;align-items:center">
+            <span style="font-size:12px;color:var(--muted)">Фильтр тира камня пути:</span>
+            ${[['any','Любой'],['14+','T14–T16'],['15+','T15–T16'],['16','Только T16']].map(([val, lbl]) =>
+              `<button class="btn ${minTier === val ? 'btn-primary' : ''}" data-rxtier="${val}" style="padding:3px 9px;font-size:11.5px">${lbl}</button>`
+            ).join('')}
+          </div>
+        </div>
+        ${renderGroup('ws_bad', 'Исключить опасные моды (добавляет ! в поиск)', '#F87171')}
+        ${renderGroup('ws_good', 'Искать выгодные моды (подсвечивает нужные карты)', '#34D399')}
+      ` : tab === 'tablets'
+        ? renderGroup('tablet', 'Моды и механики Плиток Предтеч (Precursor Tablets)', 'var(--accent)')
+        : renderGroup('vendor', 'Поиск экипировки у торговцев и в тайнике (Прокачка / Крафт)', '#38BDF8')}
+
+      ${savedPresets.length > 0 ? `
+        <div class="card">
+          <div class="card-title">Сохранённые пресеты (переживают обновления)</div>
+          <div style="display:flex;flex-direction:column;gap:6px">
+            ${savedPresets.map((p, idx) => `
+              <div class="row" style="justify-content:space-between;padding:4px 6px;border-radius:5px;background:rgba(255,255,255,0.03)">
+                <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:72%">
+                  <b>${p.name}</b> <span class="mono" style="font-size:11px;color:var(--muted);margin-left:6px">${p.regex}</span>
+                </div>
+                <div class="row" style="gap:4px">
+                  <button class="btn" data-rx-copy-saved="${idx}" style="padding:2px 8px;font-size:11px">Копировать</button>
+                  <button class="btn btn-icon" data-rx-del-saved="${idx}" title="Удалить">✕</button>
+                </div>
+              </div>`).join('')}
+          </div>
+        </div>` : ''}
+    `;
+
+    const persistRx = async (extra = {}) => {
+      const ids = Array.from(selected);
+      await ipc.call('regex.saveConfig', { lang, selectedIds: ids, minTier, savedPresets, ...extra });
+    };
+
+    document.getElementById('rx-lang-ru').onclick = async () => { state.rxLang = 'ru'; await persistRx({ lang: 'ru' }); renderRegexHelper(host); };
+    document.getElementById('rx-lang-en').onclick = async () => { state.rxLang = 'en'; await persistRx({ lang: 'en' }); renderRegexHelper(host); };
+    host.querySelectorAll('[data-rxtab]').forEach(b => b.onclick = () => { state.rxTab = b.dataset.rxtab; renderRegexHelper(host); });
+    host.querySelectorAll('[data-rxtier]').forEach(b => b.onclick = async () => { await persistRx({ minTier: b.dataset.rxtier }); renderRegexHelper(host); });
+    host.querySelectorAll('.rx-cb').forEach(cb => {
+      cb.onchange = async () => {
+        const id = cb.dataset.rxId;
+        if (cb.checked) selected.add(id); else selected.delete(id);
+        await persistRx();
+        renderRegexHelper(host);
+      };
+    });
+    document.getElementById('rx-copy').onclick = async () => {
+      const r = await ipc.call('regex.copyToClipboard', { text: document.getElementById('rx-output').value });
+      toast(r.message);
+    };
+    document.getElementById('rx-clear').onclick = async () => {
+      const grpSet = tab === 'waystones' ? ['ws_bad', 'ws_good'] : tab === 'tablets' ? ['tablet'] : ['vendor'];
+      catalog.filter(t => grpSet.includes(t.group)).forEach(t => selected.delete(t.id));
+      await persistRx({ minTier: 'any' });
+      renderRegexHelper(host);
+    };
+    document.getElementById('rx-save-preset').onclick = async () => {
+      const cur = document.getElementById('rx-output').value;
+      if (!cur) { toast('Сначала отметьте хотя бы 1 мод'); return; }
+      const name = prompt('Название пресета:', tab === 'waystones' ? 'Мои T15 карты' : 'Мой пресет');
+      if (!name) return;
+      savedPresets.unshift({ name, regex: cur });
+      await persistRx({ savedPresets });
+      toast(`Пресет «${name}» сохранён!`);
+      renderRegexHelper(host);
+    };
+    host.querySelectorAll('[data-rx-copy-saved]').forEach(b => {
+      b.onclick = async () => {
+        const p = savedPresets[+b.dataset.rxCopySaved];
+        if (!p) return;
+        const r = await ipc.call('regex.copyToClipboard', { text: p.regex });
+        toast(r.message);
+      };
+    });
+    host.querySelectorAll('[data-rx-del-saved]').forEach(b => {
+      b.onclick = async () => {
+        savedPresets.splice(+b.dataset.rxDelSaved, 1);
+        await persistRx({ savedPresets });
+        renderRegexHelper(host);
+      };
+    });
+  }
+
+  // ==================== MODULE: FARM TRACKER (DIV/HR + RECOMMENDATIONS) ====================
+  async function renderFarmTracker(host) {
+    const d = await ipc.call('farm.getState');
+    const c = d.config || {};
+    const kpi = d.kpi || {};
+    const cur = d.currentRun;
+    const allActs = d.allActivities || [];
+    const byAct = d.byActivity || [];
+    const byTier = d.byTier || [];
+    const recs = d.recommendations || [];
+    const runs = d.recentRuns || [];
+    const maxActDiv = Math.max(0.1, ...byAct.map(a => Math.max(0, a.divPerHour || 0)));
+
+    host.innerHTML = `
+      <div class="screen-head">
+        <div>
+          <div class="screen-title">Трекер фарма и профита (Div/час)</div>
+          <div class="screen-sub">Автоматический учёт карт, тиров, времени, активностей (в т.ч. Ритуал и Бездна) и рекомендации по вашей статистике</div>
+        </div>
+        <div class="row" style="gap:8px">
+          <label class="status-pill" style="cursor:pointer">
+            <input type="checkbox" id="ft-enabled" ${d.enabled ? 'checked' : ''} style="margin-right:6px"/>
+            <span>${d.enabled ? 'Трекер ВКЛ (в фоне)' : 'Трекер ВЫКЛ'}</span>
+          </label>
+          <button class="btn" id="ft-refresh">↻ Обновить</button>
+          <button class="btn" id="ft-reset" style="color:#FCA5A5">Сбросить статистику</button>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:12px">
+        <div class="card card-gold" style="padding:10px 12px">
+          <div class="screen-sub">Темп профита</div>
+          <div class="mono" style="font-size:20px;font-weight:700;color:var(--accent)">${kpi.divPerHour ?? 0} div/ч</div>
+        </div>
+        <div class="card" style="padding:10px 12px">
+          <div class="screen-sub">Чистый профит</div>
+          <div class="mono" style="font-size:20px;font-weight:700;color:${(kpi.totalProfitDiv || 0) >= 0 ? '#34D399' : '#F87171'}">${kpi.totalProfitDiv ?? 0} div</div>
+        </div>
+        <div class="card" style="padding:10px 12px">
+          <div class="screen-sub">Карт пройдено</div>
+          <div class="mono" style="font-size:20px;font-weight:700">${kpi.totalRuns ?? 0}</div>
+        </div>
+        <div class="card" style="padding:10px 12px">
+          <div class="screen-sub">Ср. время карты</div>
+          <div class="mono" style="font-size:20px;font-weight:700">${kpi.avgMin ?? 0} мин</div>
+        </div>
+        <div class="card" style="padding:10px 12px">
+          <div class="screen-sub">В убежище / Смерти</div>
+          <div class="mono" style="font-size:18px;font-weight:700;color:${(kpi.hideoutPct || 0) > 25 ? '#FBBF24' : 'var(--text)'}">${kpi.hideoutPct ?? 0}% · ☠${kpi.totalDeaths ?? 0}</div>
+        </div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:12px">
+        <div class="card">
+          <div class="card-title">
+            <span>${cur ? `Текущая карта: T${cur.tier} ${cur.mapName}` : (d.inHideout ? 'Статус: В убежище (ожидание новой карты)' : 'Нет активной карты')}</span>
+            ${cur ? `<button class="btn" id="ft-finish" style="padding:2px 8px;font-size:11px">Завершить карту</button>` : ''}
+          </div>
+          <div class="screen-sub" style="margin-bottom:6px">Активности на карте (Ритуал и суб-зоны определяются сами, можно отметить вручную):</div>
+          <div class="row" style="gap:5px;flex-wrap:wrap;margin-bottom:10px">
+            ${allActs.map(a => {
+              const active = (cur?.activities || []).includes(a);
+              return `<button class="btn ${active ? 'btn-primary' : ''}" data-ft-act="${a}" style="padding:2px 8px;font-size:11px">${a}</button>`;
+            }).join('')}
+          </div>
+          <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">
+            <input class="input mono" id="ft-loot-amt" type="number" step="0.1" placeholder="Сумма" style="width:78px"/>
+            <select class="select" id="ft-loot-cur" style="width:70px">
+              <option value="div">div</option>
+              <option value="c">c</option>
+              <option value="ex">ex</option>
+            </select>
+            <input class="input" id="ft-loot-note" placeholder="Что выпало (опц.)" style="flex:1;min-width:110px"/>
+            <button class="btn btn-primary" id="ft-add-loot">+ Лут</button>
+            <button class="btn" id="ft-add-cost" title="Записать затраты на карту/плитки">- Затраты</button>
+          </div>
+          ${d.lastPricedItem && d.lastPricedDiv > 0 ? `
+            <button class="btn" id="ft-add-last-pc" style="font-size:11.5px;width:100%">+ Записать из Прайс-чекера: <b>${d.lastPricedItem}</b> (${d.lastPricedDiv} div)</button>
+          ` : ''}
+          <div class="row" style="gap:8px;margin-top:8px;align-items:center">
+            <span class="screen-sub">Средние затраты на карту (c):</span>
+            <input class="input mono" id="ft-def-cost" type="number" style="width:68px" value="${c.defaultCostChaos ?? 10}"/>
+          </div>
+        </div>
+
+        <div class="card card-gold">
+          <div class="card-title">Рекомендации по вашей статистике (без ИИ)</div>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            ${recs.map(r => {
+              const col = r.type === 'good' ? '#34D399' : r.type === 'warn' ? '#FBBF24' : r.type === 'danger' ? '#F87171' : '#38BDF8';
+              return `
+                <div style="padding:8px 10px;border-radius:6px;background:rgba(255,255,255,0.03);border-left:3px solid ${col}">
+                  <div style="font-weight:700;color:${col};font-size:12.5px">${r.title}</div>
+                  <div style="font-size:11.5px;color:var(--text);margin-top:2px">${r.text}</div>
+                </div>`;
+            }).join('')}
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:12px">
+        <div class="card">
+          <div class="card-title">Профит по активностям (Div/час)</div>
+          ${byAct.length === 0 ? '<div class="screen-sub">Пока нет завершённых карт.</div>' : byAct.map(a => {
+            const pct = Math.max(4, Math.min(100, Math.round((Math.max(0, a.divPerHour) / maxActDiv) * 100)));
+            return `
+              <div style="margin-bottom:8px">
+                <div class="row" style="justify-content:space-between;font-size:12px;margin-bottom:2px">
+                  <span><b>${a.name}</b> <span class="screen-sub">(${a.count} карт · ${a.avgMin} мин)</span></span>
+                  <span class="mono" style="color:var(--accent);font-weight:700">${a.divPerHour} div/ч (${a.profitDiv} div)</span>
+                </div>
+                <div style="height:6px;border-radius:3px;background:rgba(255,255,255,0.07);overflow:hidden">
+                  <div style="height:100%;width:${pct}%;background:var(--accent)"></div>
+                </div>
+              </div>`;
+          }).join('')}
+        </div>
+
+        <div class="card">
+          <div class="card-title">Статистика по тирам карт</div>
+          ${byTier.length === 0 ? '<div class="screen-sub">Пока нет завершённых карт.</div>' : `
+            <table class="tbl">
+              <thead><tr><th>Тир</th><th>Карт</th><th>Ср. время</th><th>Профит</th><th>Div/ч</th></tr></thead>
+              <tbody>
+                ${byTier.map(t => `<tr><td><b>${t.tier}</b></td><td class="mono">${t.count}</td><td class="mono">${t.avgMin} мин</td><td class="mono">${t.profitDiv} div</td><td class="mono" style="color:var(--accent);font-weight:700">${t.divPerHour}</td></tr>`).join('')}
+              </tbody>
+            </table>`}
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Последние забеги (хранятся в data/farm_stats.json после обновлений)</div>
+        <table class="tbl">
+          <thead><tr><th>Карта</th><th>Тир</th><th>Время</th><th>Активности</th><th>Смерти</th><th>Профит</th></tr></thead>
+          <tbody>
+            ${runs.length === 0 ? '<tr><td colspan="6" style="color:var(--muted)">Пробегите карту в PoE 2 — она автоматически появится здесь</td></tr>' :
+              runs.map(r => `<tr>
+                <td><b>${r.mapName}</b></td>
+                <td class="mono">T${r.tier}</td>
+                <td class="mono">${Math.round((r.activeSeconds || 0) / 60 * 10) / 10} мин</td>
+                <td>${(r.activities || []).join(', ') || '—'}</td>
+                <td class="mono">${r.deaths || 0}</td>
+                <td class="mono" style="color:${(r.profitDiv || 0) >= 0 ? '#34D399' : '#F87171'};font-weight:700">${r.profitDiv ?? 0} div</td>
+              </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    document.getElementById('ft-enabled').onchange = async (e) => {
+      await ipc.call('farm.saveConfig', { enabled: e.target.checked });
+      renderFarmTracker(host);
+    };
+    document.getElementById('ft-def-cost').onchange = (e) => ipc.call('farm.saveConfig', { defaultCostChaos: +e.target.value || 0 });
+    document.getElementById('ft-refresh').onclick = () => renderFarmTracker(host);
+    document.getElementById('ft-reset').onclick = async () => {
+      if (!confirm('Сбросить всю накопленную статистику фарма?')) return;
+      const r = await ipc.call('farm.resetStats');
+      toast(r.message);
+      renderFarmTracker(host);
+    };
+    const finBtn = document.getElementById('ft-finish');
+    if (finBtn) finBtn.onclick = async () => { const r = await ipc.call('farm.finishCurrentMap'); toast(r.message); renderFarmTracker(host); };
+    host.querySelectorAll('[data-ft-act]').forEach(b => {
+      b.onclick = async () => { await ipc.call('farm.toggleActivity', { activity: b.dataset.ftAct }); renderFarmTracker(host); };
+    });
+    const submitLoot = async (isCost) => {
+      const amount = +document.getElementById('ft-loot-amt').value;
+      const currency = document.getElementById('ft-loot-cur').value;
+      const note = document.getElementById('ft-loot-note').value;
+      const r = await ipc.call('farm.logLoot', { amount, currency, note, isCost });
+      toast(r.message);
+      if (r.ok) renderFarmTracker(host);
+    };
+    document.getElementById('ft-add-loot').onclick = () => submitLoot(false);
+    document.getElementById('ft-add-cost').onclick = () => submitLoot(true);
+    const addPc = document.getElementById('ft-add-last-pc');
+    if (addPc) addPc.onclick = async () => {
+      const r = await ipc.call('farm.logLoot', { amount: d.lastPricedDiv, currency: 'div', note: d.lastPricedItem, isCost: false });
+      toast(r.message);
+      renderFarmTracker(host);
+    };
+  }
+
+  // ==================== MODULE: CAMPAIGN TRACKER (ACTS 1-6 + OVERLAY) ====================
+  async function renderCampaignTracker(host) {
+    const d = await ipc.call('campaign.getState');
+    const c = d.config || {};
+    const curAct = d.currentAct || 1;
+    const hideDone = c.hideCompleted !== false;
+    const onlyBonuses = !!c.onlyPermanentBonuses;
+    const steps = (d.steps || []).filter(s => s.act === curAct)
+      .filter(s => !hideDone || !s.done)
+      .filter(s => !onlyBonuses || !!s.bonus);
+
+    const actTabs = [[1,'Акт 1'],[2,'Акт 2'],[3,'Акт 3'],[4,'Жест. А1'],[5,'Жест. А2'],[6,'Жест. А3']];
+
+    host.innerHTML = `
+      <div class="screen-head">
+        <div>
+          <div class="screen-title">Трекер кампании и прокачки</div>
+          <div class="screen-sub">Авто-определение локации и выполненных квестов через Client.txt · Постоянные бонусы · Подсказки куда бежать</div>
+        </div>
+        <div class="row" style="gap:8px">
+          <label class="status-pill" style="cursor:pointer">
+            <input type="checkbox" id="cp-enabled" ${d.enabled ? 'checked' : ''} style="margin-right:6px"/>
+            <span>${d.enabled ? 'Трекер ВКЛ' : 'Трекер ВЫКЛ'}</span>
+          </label>
+          <button class="btn" id="cp-preview">${d.preview ? 'Скрыть превью' : 'Превью оверлея'}</button>
+          <button class="btn btn-primary" id="cp-vendor-rx">Vendor Regex</button>
+          <button class="btn" id="cp-reset" style="color:#FCA5A5">Новый персонаж</button>
+        </div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:12px">
+        <div class="card card-gold">
+          <div class="card-title">
+            <span>Текущая зона: ${d.currentZone || '—'}</span>
+            <span class="mono" style="color:var(--accent)">⏱ ${d.timerText || '00:00:00'}</span>
+          </div>
+          <div style="font-size:12.5px;color:#38BDF8;margin-bottom:8px">
+            ${d.currentLayoutHint ? `→ <b>Ориентир:</b> ${d.currentLayoutHint}` : 'Войдите в локацию кампании в PoE 2 — подсказка генерации появится автоматически.'}
+          </div>
+          <div class="row" style="gap:12px;font-size:12px">
+            <span>Общий прогресс: <b>${d.completedCount}/${d.totalCount}</b></span>
+            <span>Постоянные бонусы (очки/дух/резисты): <b style="color:#34D399">${d.bonusesDone}/${d.bonusesTotal}</b></span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Настройки трекера и оверлея</div>
+          <div style="display:flex;flex-direction:column;gap:6px;font-size:12px">
+            <label><input type="checkbox" id="cp-show-ov" ${c.showOverlay !== false ? 'checked' : ''}/> Показывать компактный оверлей поверх игры</label>
+            <label><input type="checkbox" id="cp-only-poe" ${c.onlyWhenPoeActive !== false ? 'checked' : ''}/> Скрывать оверлей, когда PoE 2 свёрнута</label>
+            <label><input type="checkbox" id="cp-hide-done" ${hideDone ? 'checked' : ''}/> Скрывать выполненные квесты (показывать только актуальное)</label>
+            <label><input type="checkbox" id="cp-only-bonus" ${onlyBonuses ? 'checked' : ''}/> Режим «Только постоянные бонусы» (+очки умений, дух, резисты)</label>
+            <label class="row" style="gap:8px;margin-top:2px">
+              <span>Прозрачность оверлея:</span>
+              <input type="range" id="cp-opacity" min="0.5" max="1" step="0.05" value="${c.overlayOpacity ?? 0.88}"/>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="tabs" style="margin-bottom:10px">
+        ${actTabs.map(([num, lbl]) => `<button class="tab-btn ${curAct === num ? 'active' : ''}" data-cp-act="${num}">${lbl}</button>`).join('')}
+      </div>
+
+      <div class="card">
+        <div class="card-title">Актуальные шаги — ${actTabs.find(x => x[0] === curAct)?.[1] || ''}</div>
+        ${steps.length === 0 ? '<div class="screen-sub" style="color:#34D399">Все отображаемые шаги этого акта выполнены! Переходите к следующему акту.</div>' : `
+          <div style="display:flex;flex-direction:column;gap:6px">
+            ${steps.map(s => `
+              <label class="row" style="justify-content:space-between;padding:7px 9px;border-radius:6px;background:rgba(255,255,255,0.03);cursor:pointer;opacity:${s.done ? '0.5' : '1'}">
+                <div class="row" style="gap:8px;align-items:flex-start">
+                  <input type="checkbox" class="cp-step-cb" data-step-id="${s.id}" ${s.done ? 'checked' : ''} style="margin-top:2px"/>
+                  <div>
+                    <div style="font-size:12.5px;font-weight:600;${s.done ? 'text-decoration:line-through' : ''}">${s.title}</div>
+                    <div class="screen-sub">${s.zone} · <span style="color:#38BDF8">${s.hint}</span></div>
+                  </div>
+                </div>
+                ${s.bonus ? `<span class="pc-tier" style="background:rgba(52,211,153,0.16);color:#34D399;border-color:rgba(52,211,153,0.4);white-space:nowrap">${s.bonus}</span>` : ''}
+              </label>`).join('')}
+          </div>`}
+      </div>
+    `;
+
+    const saveCp = async (patch) => { await ipc.call('campaign.saveConfig', patch); renderCampaignTracker(host); };
+    document.getElementById('cp-enabled').onchange = (e) => saveCp({ enabled: e.target.checked });
+    document.getElementById('cp-show-ov').onchange = (e) => saveCp({ showOverlay: e.target.checked });
+    document.getElementById('cp-only-poe').onchange = (e) => saveCp({ onlyWhenPoeActive: e.target.checked });
+    document.getElementById('cp-hide-done').onchange = (e) => saveCp({ hideCompleted: e.target.checked });
+    document.getElementById('cp-only-bonus').onchange = (e) => saveCp({ onlyPermanentBonuses: e.target.checked });
+    document.getElementById('cp-opacity').onchange = (e) => saveCp({ overlayOpacity: +e.target.value });
+    document.getElementById('cp-preview').onclick = async () => { await ipc.call('campaign.toggleOverlayPreview'); renderCampaignTracker(host); };
+    document.getElementById('cp-vendor-rx').onclick = async () => { const r = await ipc.call('campaign.copyVendorRegex'); toast(r.message); };
+    document.getElementById('cp-reset').onclick = async () => {
+      if (!confirm('Сбросить весь прогресс кампании (новый персонаж)?')) return;
+      const r = await ipc.call('campaign.resetProgress');
+      toast(r.message);
+      renderCampaignTracker(host);
+    };
+    host.querySelectorAll('[data-cp-act]').forEach(b => b.onclick = async () => { await ipc.call('campaign.setAct', { act: +b.dataset.cpAct }); renderCampaignTracker(host); });
+    host.querySelectorAll('.cp-step-cb').forEach(cb => cb.onchange = async () => { await ipc.call('campaign.toggleStep', { stepId: cb.dataset.stepId }); renderCampaignTracker(host); });
   }
 
   // ==================== MODULE: GAME TWEAKS ====================

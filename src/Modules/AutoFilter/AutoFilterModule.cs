@@ -477,6 +477,25 @@ public sealed class AutoFilterModule : ICompanionModule
             }, "S", true);
         }
 
+        // 5b-2. Identified Top Explicit Mods (verified PoE 2 mod names from live OnlineFilters)
+        bool highlightExplicitTop = cfg["highlightExplicitTopMods"]?.GetValue<bool>() ?? true;
+        if (highlightExplicitTop)
+        {
+            WriteShowBlock("Identified Jackpot Mod: 35% Movement Speed Boots (Hellion's)", new[]
+            {
+                "Identified True",
+                "Rarity Magic Rare",
+                "Class == \"Boots\"",
+                "HasExplicitMod >=1 \"Hellion's\""
+            }, "S", true);
+            WriteShowBlock("Identified Jackpot Mods: Top Caster / Phys / Spirit Rolls", new[]
+            {
+                "Identified True",
+                "Rarity Magic Rare",
+                "HasExplicitMod >=1 \"Runic\" \"of the Wizard\" \"of Inferno\" \"of Frostbite\" \"of Thunder\" \"of Armageddon\" \"of Grief\" \"Merciless\" \"Flaring\" \"of Many\" \"of the Sniper\" \"King's\" \"Empowering\""
+            }, "S", true);
+        }
+
         // 5c. Top Endgame Crafting Bases (ilvl 82+, Normal / Magic / Rare — not only Tier 5!)
         bool highlightTopBases = cfg["highlightTopEndgameBases"]?.GetValue<bool>() ?? true;
         if (highlightTopBases)
@@ -835,7 +854,10 @@ public sealed class AutoFilterModule : ICompanionModule
     {
         var builtIns = new Dictionary<string, string>
         {
-            ["t15_strict"] = """{"id":"t15_strict","name":"Фарм T15 (Строгий)","isBuiltIn":true,"priceThresholds":{"tierSPlusDiv":5,"tierSDiv":1,"tierAChaos":5,"tierBChaos":0.5,"tierCChaos":0.05},"whiteBases":{"showChanceBases":true,"minChanceUniqueDiv":1.0,"minBaseValueChaos":5.0,"showExceptional":true,"customCraftWhitelist":["Crescent Dagger","Siphoning Wand"],"minCraftIlvl":82},"mapsAndLeague":{"minWaystoneTier":14,"highlightT15Plus":true,"showTablets":true,"highlightSekhemas":false},"rares":{"minUnidentifiedTier":4,"showHighIlvlJewellery":true,"jewelleryMinIlvl":80},"gold":{"minStackSize":1000}}""",
+            ["campaign"] = """{"id":"campaign","name":"1. Кампания (Акты 1–6)","isBuiltIn":true,"priceThresholds":{"tierSPlusDiv":3,"tierSDiv":0.5,"tierAChaos":3,"tierBChaos":0.5,"tierCChaos":0.01},"whiteBases":{"showChanceBases":true,"minChanceUniqueDiv":5,"showExceptional":true,"customCraftWhitelist":[],"minCraftIlvl":1},"mapsAndLeague":{"minWaystoneTier":1,"highlightT15Plus":true,"showTablets":true,"highlightSekhemas":true},"rares":{"minUnidentifiedTier":1,"showHighIlvlJewellery":true,"jewelleryMinIlvl":1},"gold":{"minStackSize":1}}""",
+            ["early_maps"] = """{"id":"early_maps","name":"2. Ранние карты (T1–T10)","isBuiltIn":true,"priceThresholds":{"tierSPlusDiv":4,"tierSDiv":0.8,"tierAChaos":5,"tierBChaos":1,"tierCChaos":0.1},"whiteBases":{"showChanceBases":true,"minChanceUniqueDiv":3,"minBaseValueChaos":5.0,"showExceptional":true,"customCraftWhitelist":[],"minCraftIlvl":75},"mapsAndLeague":{"minWaystoneTier":1,"highlightT15Plus":true,"showTablets":true,"highlightSekhemas":true},"rares":{"minUnidentifiedTier":3,"showHighIlvlJewellery":true,"jewelleryMinIlvl":75},"gold":{"minStackSize":200}}""",
+            ["t15_strict"] = """{"id":"t15_strict","name":"3. Фарм T15+ (Строгий)","isBuiltIn":true,"priceThresholds":{"tierSPlusDiv":5,"tierSDiv":1,"tierAChaos":5,"tierBChaos":0.5,"tierCChaos":0.05},"whiteBases":{"showChanceBases":true,"minChanceUniqueDiv":1.0,"minBaseValueChaos":5.0,"showExceptional":true,"customCraftWhitelist":["Crescent Dagger","Siphoning Wand"],"minCraftIlvl":82},"mapsAndLeague":{"minWaystoneTier":14,"highlightT15Plus":true,"showTablets":true,"highlightSekhemas":false},"rares":{"minUnidentifiedTier":4,"showHighIlvlJewellery":true,"jewelleryMinIlvl":80},"gold":{"minStackSize":1000}}""",
+            ["uber_strict"] = """{"id":"uber_strict","name":"4. Убер-строгий (Спидфарм)","isBuiltIn":true,"priceThresholds":{"tierSPlusDiv":5,"tierSDiv":1,"tierAChaos":15,"tierBChaos":5,"tierCChaos":2},"whiteBases":{"showChanceBases":true,"minChanceUniqueDiv":10,"minBaseValueChaos":15.0,"showExceptional":true,"customCraftWhitelist":[],"minCraftIlvl":82},"mapsAndLeague":{"minWaystoneTier":15,"highlightT15Plus":true,"showTablets":true,"highlightSekhemas":false},"rares":{"minUnidentifiedTier":5,"showHighIlvlJewellery":false,"jewelleryMinIlvl":82},"gold":{"minStackSize":1500}}""",
             ["sekhemas_carry"] = """{"id":"sekhemas_carry","name":"Кэрри Сехем","isBuiltIn":true,"priceThresholds":{"tierSPlusDiv":5,"tierSDiv":1,"tierAChaos":15,"tierBChaos":5,"tierCChaos":2},"whiteBases":{"showChanceBases":true,"minChanceUniqueDiv":30,"showExceptional":true,"customCraftWhitelist":[],"minCraftIlvl":82},"mapsAndLeague":{"minWaystoneTier":15,"highlightT15Plus":true,"showTablets":true,"highlightSekhemas":true},"rares":{"minUnidentifiedTier":5,"showHighIlvlJewellery":false,"jewelleryMinIlvl":82},"gold":{"minStackSize":2000}}""",
             ["craft_hunt"] = """{"id":"craft_hunt","name":"Крафт-охота","isBuiltIn":true,"priceThresholds":{"tierSPlusDiv":5,"tierSDiv":1,"tierAChaos":8,"tierBChaos":1.5,"tierCChaos":0.5},"whiteBases":{"showChanceBases":true,"minChanceUniqueDiv":15,"showExceptional":true,"customCraftWhitelist":["Crescent Dagger","Siphoning Wand","Expert Dualstring Bow","Heavy Belt","Sapphire Ring"],"minCraftIlvl":81},"mapsAndLeague":{"minWaystoneTier":13,"highlightT15Plus":true,"showTablets":true,"highlightSekhemas":false},"rares":{"minUnidentifiedTier":3,"showHighIlvlJewellery":true,"jewelleryMinIlvl":80},"gold":{"minStackSize":800}}""",
             ["league_start"] = """{"id":"league_start","name":"Старт лиги (Мягкий)","isBuiltIn":true,"priceThresholds":{"tierSPlusDiv":3,"tierSDiv":0.5,"tierAChaos":5,"tierBChaos":1,"tierCChaos":0.1},"whiteBases":{"showChanceBases":true,"minChanceUniqueDiv":10,"showExceptional":true,"customCraftWhitelist":[],"minCraftIlvl":75},"mapsAndLeague":{"minWaystoneTier":1,"highlightT15Plus":true,"showTablets":true,"highlightSekhemas":true},"rares":{"minUnidentifiedTier":2,"showHighIlvlJewellery":true,"jewelleryMinIlvl":65},"gold":{"minStackSize":200}}"""

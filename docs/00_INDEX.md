@@ -21,6 +21,7 @@
 | [`07_TESTING_AND_ACCEPTANCE.md`](07_TESTING_AND_ACCEPTANCE.md) | Матрица edge cases, тестовые сценарии, проверка расширяемости (добавление тестового модуля и смена скина поп-апа), 12-пунктовый чеклист приёмки и визуальный аудит. |
 | [`08_MODULE_GAME_TWEAKS.md`](08_MODULE_GAME_TWEAKS.md) | Модуль **«Оптимизация PoE 2»** (`gametweaks`): частичное снятие тумана войны (видно, где был и где нет), постоянные HP-бары монстров, удаление тумана Делириума, доп. FPS-твики и бэкап/откат в 1 клик. |
 | [`09_MODULE_ALTAR_SCANNER.md`](09_MODULE_ALTAR_SCANNER.md) | Модуль **«Сканер Алтаря»** (`altarscanner`): мгновенная оценка наград Алтарей (Ритуала) по локальному кэшу `poe.ninja` + `poe2scout` (`0` запросов к Trade2) + журнал ценных наград. |
+| [`10_RELEASE_V2_15_SPEC.md`](10_RELEASE_V2_15_SPEC.md) | **Спецификация v2.15.0:** новые модули `RegexHelper` (RU/EN), `FarmTracker` (Div/ч + рекомендации), `CampaignTracker` (оверлей + авто-квесты) и апгрейды `PriceChecker 2.1` + `AutoFilter 4.5`. |
 
 ---
 

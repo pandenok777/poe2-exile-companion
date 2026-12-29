@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="470" viewBox="0 0 960 470">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0E1117"/>
+      <stop offset="100%" stop-color="#151A23"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#D4A853"/>
+      <stop offset="100%" stop-color="#F5D07E"/>
+    </linearGradient>
+  </defs>
+  <rect width="960" height="470" rx="14" fill="url(#bg)" stroke="#2A3140" stroke-width="1.5"/>
+  <!-- Header -->
+  <text x="28" y="42" fill="#EAE4D7" font-family="Segoe UI, Arial, sans-serif" font-size="22" font-weight="700">Трекер фарма и профита (Div/час)</text>
+  <text x="28" y="64" fill="#8B94A5" font-family="Segoe UI, Arial, sans-serif" font-size="12.5">Авто-учёт карт, тиров, времени, активностей (Ритуал, Бездна, Разлом) и детерминированные рекомендации без ИИ</text>
+  <rect x="770" y="24" width="162" height="30" rx="15" fill="#182622" stroke="#34D399" stroke-width="1"/>
+  <circle cx="788" cy="39" r="4.5" fill="#34D399"/>
+  <text x="800" y="44" fill="#A7F3D0" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="600">Трекер ВКЛ (в фоне)</text>
+
+  <!-- 5 KPI Cards -->
+  <g transform="translate(28,84)">
+    <rect width="172" height="72" rx="8" fill="#181D27" stroke="#D4A853" stroke-width="1.2"/>
+    <text x="14" y="25" fill="#9CA3AF" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">Темп профита</text>
+    <text x="14" y="54" fill="url(#gold)" font-family="Consolas, monospace" font-size="24" font-weight="700">4.35 div/ч</text>
+
+    <rect x="184" width="172" height="72" rx="8" fill="#181D27" stroke="#2A3140"/>
+    <text x="198" y="25" fill="#9CA3AF" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">Чистый профит</text>
+    <text x="198" y="54" fill="#34D399" font-family="Consolas, monospace" font-size="24" font-weight="700">+18.4 div</text>
+
+    <rect x="368" width="172" height="72" rx="8" fill="#181D27" stroke="#2A3140"/>
+    <text x="382" y="25" fill="#9CA3AF" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">Карт пройдено</text>
+    <text x="382" y="54" fill="#EAE4D7" font-family="Consolas, monospace" font-size="24" font-weight="700">42</text>
+
+    <rect x="552" width="172" height="72" rx="8" fill="#181D27" stroke="#2A3140"/>
+    <text x="566" y="25" fill="#9CA3AF" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">Ср. время карты</text>
+    <text x="566" y="54" fill="#EAE4D7" font-family="Consolas, monospace" font-size="24" font-weight="700">4.8 мин</text>
+
+    <rect x="736" width="168" height="72" rx="8" fill="#181D27" stroke="#2A3140"/>
+    <text x="750" y="25" fill="#9CA3AF" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">Убежище / Смерти</text>
+    <text x="750" y="54" fill="#FBBF24" font-family="Consolas, monospace" font-size="20" font-weight="700">14.2% · ☠ 3</text>
+  </g>
+
+  <!-- Left: Profit by Activity Bars -->
+  <g transform="translate(28,174)">
+    <rect width="444" height="268" rx="10" fill="#161B24" stroke="#2A3140"/>
+    <text x="16" y="28" fill="#EAE4D7" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="700">Профит по активностям (Div/час)</text>
+
+    <text x="16" y="60" fill="#EAE4D7" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="600">Ритуал (16 карт · 4.6 мин)</text>
+    <text x="330" y="60" fill="#D4A853" font-family="Consolas, monospace" font-size="12.5" font-weight="700">5.12 div/ч</text>
+    <rect x="16" y="68" width="410" height="8" rx="4" fill="#232A38"/>
+    <rect x="16" y="68" width="390" height="8" rx="4" fill="url(#gold)"/>
+
+    <text x="16" y="106" fill="#EAE4D7" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="600">Разлом (14 карт · 5.1 мин)</text>
+    <text x="330" y="106" fill="#34D399" font-family="Consolas, monospace" font-size="12.5" font-weight="700">4.28 div/ч</text>
+    <rect x="16" y="114" width="410" height="8" rx="4" fill="#232A38"/>
+    <rect x="16" y="114" width="325" height="8" rx="4" fill="#34D399"/>
+
+    <text x="16" y="152" fill="#EAE4D7" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="600">Бездна (9 карт · 4.3 мин)</text>
+    <text x="330" y="152" fill="#38BDF8" font-family="Consolas, monospace" font-size="12.5" font-weight="700">3.65 div/ч</text>
+    <rect x="16" y="160" width="410" height="8" rx="4" fill="#232A38"/>
+    <rect x="16" y="160" width="275" height="8" rx="4" fill="#38BDF8"/>
+
+    <text x="16" y="198" fill="#EAE4D7" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="600">Делириум (7 карт · 5.9 мин)</text>
+    <text x="330" y="198" fill="#C084FC" font-family="Consolas, monospace" font-size="12.5" font-weight="700">2.94 div/ч</text>
+    <rect x="16" y="206" width="410" height="8" rx="4" fill="#232A38"/>
+    <rect x="16" y="206" width="220" height="8" rx="4" fill="#C084FC"/>
+
+    <rect x="16" y="232" width="410" height="24" rx="5" fill="#1E2533"/>
+    <text x="26" y="248" fill="#9CA3AF" font-family="Consolas, monospace" font-size="11">Текущая карта: T15 Mausoleum · авто-теги: Ритуал + Бездна</text>
+  </g>
+
+  <!-- Right: Deterministic Recommendations -->
+  <g transform="translate(486,174)">
+    <rect width="446" height="268" rx="10" fill="#161B24" stroke="#D4A853" stroke-width="1"/>
+    <text x="16" y="28" fill="#D4A853" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="700">Рекомендации по статистике (без ИИ)</text>
+
+    <rect x="16" y="44" width="414" height="62" rx="6" fill="#1A2422"/>
+    <rect x="16" y="44" width="4" height="62" rx="2" fill="#34D399"/>
+    <text x="28" y="64" fill="#34D399" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700">Лучшая активность: Ритуал (5.12 div/ч)</text>
+    <text x="28" y="84" fill="#CBD5E1" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">На 24% выгоднее среднего за 16 карт. Ставьте плитки</text>
+    <text x="28" y="99" fill="#CBD5E1" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">Ритуала на пересечения башен T15–T16.</text>
+
+    <rect x="16" y="118" width="414" height="62" rx="6" fill="#232018"/>
+    <rect x="16" y="118" width="4" height="62" rx="2" fill="#FBBF24"/>
+    <text x="28" y="138" fill="#FBBF24" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700">Оптимизация темпа: паузы в Убежище</text>
+    <text x="28" y="158" fill="#CBD5E1" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">Готовьте пачки по 15–20 карт заранее через Regex-модуль —</text>
+    <text x="28" y="173" fill="#CBD5E1" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">экономия 40 сек/карту даёт +0.65 div/ч.</text>
+
+    <rect x="16" y="192" width="414" height="60" rx="6" fill="#18222B"/>
+    <rect x="16" y="192" width="4" height="60" rx="2" fill="#38BDF8"/>
+    <text x="28" y="212" fill="#38BDF8" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700">Самый быстрый биом: Mausoleum (3.9 мин)</text>
+    <text x="28" y="232" fill="#CBD5E1" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">Данные хранятся в data/farm_stats.json и не теряются</text>
+    <text x="28" y="246" fill="#CBD5E1" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">при автообновлении. Сброс статистики — в 1 клик.</text>
+  </g>
+</svg>

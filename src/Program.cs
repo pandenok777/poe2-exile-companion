@@ -6,8 +6,11 @@ using ExileCompanion.Core.Modules;
 using ExileCompanion.Economy;
 using ExileCompanion.Modules.AltarScanner;
 using ExileCompanion.Modules.AutoFilter;
+using ExileCompanion.Modules.CampaignTracker;
+using ExileCompanion.Modules.FarmTracker;
 using ExileCompanion.Modules.GameTweaks;
 using ExileCompanion.Modules.PriceChecker;
+using ExileCompanion.Modules.RegexHelper;
 using ExileCompanion.Modules.Settings;
 using ExileCompanion.Modules.Threat;
 using ExileCompanion.UI;
@@ -74,13 +77,25 @@ internal static class Program
         var altarOverlay = new AltarOverlayForm(mainWindow);
         var altarMod = new AltarScannerModule();
         altarMod.AttachOverlay(altarOverlay);
+        var regexMod = new RegexHelperModule();
+        var farmMod = new FarmTrackerModule();
+        var campCfg = config.GetModuleSection("campaign");
+        Point? savedCampPos = campCfg["overlayX"] is not null && campCfg["overlayY"] is not null
+            ? new Point(campCfg["overlayX"]!.GetValue<int>(), campCfg["overlayY"]!.GetValue<int>())
+            : null;
+        var campOverlay = new CampaignOverlayForm(mainWindow, savedCampPos);
+        var campMod = new CampaignTrackerModule();
+        campMod.AttachOverlay(campOverlay);
         var settingsMod = new SettingsModule();
 
         registry.RegisterBuiltIn(threatMod);
         registry.RegisterBuiltIn(autoFilterMod);
         registry.RegisterBuiltIn(priceMod);
+        registry.RegisterBuiltIn(regexMod);
         registry.RegisterBuiltIn(tweaksMod);
         registry.RegisterBuiltIn(altarMod);
+        registry.RegisterBuiltIn(farmMod);
+        registry.RegisterBuiltIn(campMod);
         registry.RegisterBuiltIn(settingsMod);
 
         foreach (var mod in registry.Modules)

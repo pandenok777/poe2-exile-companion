@@ -88,6 +88,7 @@
 
     <div class="pc-body">
       <div id="pc-danger-host"></div>
+      <div id="pc-insights-host"></div>
       <div id="pc-chance-host"></div>
       <div id="pc-listings-host"></div>
       <div id="pc-hist-host"></div>
@@ -180,6 +181,19 @@
       const dangers = it.dangerousModWarnings || [];
       dHost.innerHTML = dangers.length > 0
         ? `<div class="pc-danger-box"><b>⚠ Опасные моды карты (${dangers.length}):</b><br/>${dangers.join('<br/>')}</div>`
+        : '';
+
+      // Insights: Craft slots, Build Compare, Tablet/Waystone Score
+      const insHost = document.getElementById('pc-insights-host');
+      const insLines = [];
+      if (res.tabletMapSummary) insLines.push(`<div style="color:#F59E0B;font-weight:700">⚡ ${res.tabletMapSummary}</div>`);
+      if (res.craftSummary) insLines.push(`<div style="color:#93C5FD">🛠 ${res.craftSummary}</div>`);
+      if (res.buildMatchSummary) {
+        const bCol = (res.buildMatchScore || 0) >= 65 ? '#34D399' : (res.buildMatchScore || 0) >= 35 ? '#FBBF24' : 'var(--pc-muted)';
+        insLines.push(`<div style="color:${bCol};font-weight:600">🎯 ${res.buildMatchSummary}</div>`);
+      }
+      insHost.innerHTML = insLines.length > 0
+        ? `<div class="pc-smart-box" style="margin-bottom:4px;font-size:11.5px;display:flex;flex-direction:column;gap:3px">${insLines.join('')}</div>`
         : '';
 
       // Orb of Chance outcomes

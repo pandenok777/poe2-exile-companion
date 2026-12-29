@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="460" viewBox="0 0 960 460">
+  <defs>
+    <linearGradient id="bg2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0E1117"/>
+      <stop offset="100%" stop-color="#151A23"/>
+    </linearGradient>
+  </defs>
+  <rect width="960" height="460" rx="14" fill="url(#bg2)" stroke="#2A3140" stroke-width="1.5"/>
+
+  <!-- Left panel: Regex Builder RU/EN -->
+  <g transform="translate(24,24)">
+    <rect width="466" height="412" rx="10" fill="#161B24" stroke="#2A3140"/>
+    <text x="16" y="30" fill="#EAE4D7" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700">Конструктор Regex (RU / EN)</text>
+    <rect x="336" y="12" width="56" height="24" rx="5" fill="#D4A853"/>
+    <text x="354" y="28" fill="#111" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="700">RU</text>
+    <rect x="398" y="12" width="52" height="24" rx="5" fill="#232A38"/>
+    <text x="415" y="28" fill="#9CA3AF" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">EN</text>
+
+    <rect x="16" y="48" width="434" height="48" rx="6" fill="#0F131A" stroke="#D4A853"/>
+    <text x="26" y="67" fill="#9CA3AF" font-family="Segoe UI, Arial, sans-serif" font-size="10.5">Готовая строка (94 / 250 симв.) · Ctrl+V в тайник PoE 2</text>
+    <text x="26" y="86" fill="#34D399" font-family="Consolas, monospace" font-size="11.5">"уровень камня пути: (15|16)" "!восстанавлив|пробива" "редкость"</text>
+
+    <text x="16" y="120" fill="#F87171" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="700">Исключить опасные моды (!)</text>
+    <rect x="16" y="130" width="210" height="24" rx="4" fill="#26191D" stroke="#F87171" stroke-opacity="0.5"/>
+    <text x="26" y="146" fill="#FECACA" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">☑ Нельзя восстанавливать</text>
+    <rect x="236" y="130" width="214" height="24" rx="4" fill="#26191D" stroke="#F87171" stroke-opacity="0.5"/>
+    <text x="246" y="146" fill="#FECACA" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">☑ Пробивание сопротивлений</text>
+    <rect x="16" y="160" width="210" height="24" rx="4" fill="#26191D" stroke="#F87171" stroke-opacity="0.5"/>
+    <text x="26" y="176" fill="#FECACA" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">☑ Временные цепи</text>
+    <rect x="236" y="160" width="214" height="24" rx="4" fill="#1D222E"/>
+    <text x="246" y="176" fill="#9CA3AF" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">☐ Крит монстров</text>
+
+    <text x="16" y="210" fill="#34D399" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="700">Искать выгодные моды</text>
+    <rect x="16" y="220" width="210" height="24" rx="4" fill="#162621" stroke="#34D399" stroke-opacity="0.5"/>
+    <text x="26" y="236" fill="#A7F3D0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">☑ Редкость предметов</text>
+    <rect x="236" y="220" width="214" height="24" rx="4" fill="#162621" stroke="#34D399" stroke-opacity="0.5"/>
+    <text x="246" y="236" fill="#A7F3D0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">☑ Размер групп монстров</text>
+    <rect x="16" y="250" width="210" height="24" rx="4" fill="#162621" stroke="#34D399" stroke-opacity="0.5"/>
+    <text x="26" y="266" fill="#A7F3D0" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">☑ Редкие монстры</text>
+    <rect x="236" y="250" width="214" height="24" rx="4" fill="#1D222E"/>
+    <text x="246" y="266" fill="#9CA3AF" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">☐ Осквернённые (Corrupted)</text>
+
+    <text x="16" y="302" fill="#38BDF8" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="700">Также в модуле:</text>
+    <text x="16" y="324" fill="#CBD5E1" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">• Плитки Предтеч (Quantity / Rarity / +Mod / Ритуал / Разлом)</text>
+    <text x="16" y="344" fill="#CBD5E1" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">• Вендоры в актах (Скорость бега / +Уровень умений / Резисты)</text>
+    <text x="16" y="364" fill="#CBD5E1" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">• Сохранение своих пресетов (переживают обновления)</text>
+
+    <rect x="16" y="378" width="150" height="24" rx="5" fill="#D4A853"/>
+    <text x="48" y="394" fill="#111" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="700">Скопировать</text>
+  </g>
+
+  <!-- Right panel: AutoFilter Live Ground Preview -->
+  <g transform="translate(508,24)">
+    <rect width="428" height="412" rx="10" fill="#161B24" stroke="#D4A853" stroke-width="1"/>
+    <text x="16" y="30" fill="#EAE4D7" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700">Авто-фильтр 4.5 · Живое превью</text>
+    <text x="16" y="50" fill="#9CA3AF" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">Этапы: Кампания → T1–T10 → T15+ → Убер · Матрица 14×3</text>
+
+    <rect x="16" y="64" width="396" height="332" rx="8" fill="#0B0D12" stroke="#2A3140"/>
+
+    <!-- Loot plates -->
+    <rect x="108" y="88" width="212" height="34" rx="3" fill="#FAF5EB" stroke="#EF4444" stroke-width="2"/>
+    <text x="128" y="110" fill="#B41414" font-family="Georgia, serif" font-size="16" font-weight="700">★ Mirror of Kalandra</text>
+
+    <rect x="124" y="136" width="180" height="32" rx="3" fill="#5C1616" stroke="#D4A853" stroke-width="2"/>
+    <text x="150" y="157" fill="#FFE8A3" font-family="Georgia, serif" font-size="15.5" font-weight="700">★ Divine Orb</text>
+
+    <rect x="92" y="182" width="244" height="30" rx="3" fill="#5C1616" stroke="#F59E0B" stroke-width="2"/>
+    <text x="110" y="202" fill="#FFE8A3" font-family="Georgia, serif" font-size="14" font-weight="700">★ Chiming Staff (ilvl 84 · Lvl 20)</text>
+
+    <rect x="114" y="226" width="200" height="28" rx="3" fill="#181C24" stroke="#22D3EE" stroke-width="1.8"/>
+    <text x="132" y="245" fill="#EAE4D7" font-family="Georgia, serif" font-size="13.5" font-weight="700">● Precursor Tablet (Q+)</text>
+
+    <rect x="128" y="268" width="172" height="26" rx="3" fill="#181C24" stroke="#D4A853" stroke-width="1.5"/>
+    <text x="144" y="286" fill="#EAE4D7" font-family="Georgia, serif" font-size="13" font-weight="700">● Waystone (Tier 15)</text>
+
+    <rect x="148" y="308" width="132" height="24" rx="3" fill="#281C08" stroke="#F59E0B" stroke-width="1.2"/>
+    <text x="174" y="324" fill="#FFD75A" font-family="Georgia, serif" font-size="12.5" font-weight="700">2 450 Gold</text>
+
+    <text x="48" y="376" fill="#9CA3AF" font-family="Segoe UI, Arial, sans-serif" font-size="11">32 звуковые темы (305 .mp3) · Опознанные топ-моды (HasExplicitMod)</text>
+  </g>
+</svg>
