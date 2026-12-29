@@ -341,8 +341,10 @@
               </select>
             </div>
           </div>
-          <div class="field" style="margin-top:10px">
+          <div class="field" style="margin-top:10px;display:flex;flex-direction:column;gap:6px">
             <label><input type="checkbox" id="af-keep-unk" ${cfg.keepUnknownNewPatchItems !== false ? 'checked' : ''}/> Патч-защита: не скрывать новые неизвестные предметы до обновления базы</label>
+            <label><input type="checkbox" id="af-lvl20-skills" ${cfg.highlightLvl20SkillGear !== false ? 'checked' : ''}/> <b>Умения 20 ур. → дорогой тир (S/A):</b> посохи/жезлы/скипетры ilvl 81+/82+/84+ (включая Звенящий посох, всех редкостей, не только Тир 5) + Uncut-камни 20 ур.</label>
+            <label><input type="checkbox" id="af-top-bases" ${cfg.highlightTopEndgameBases !== false ? 'checked' : ''}/> <b>Максимальные эндгейм-базы (ilvl 82+):</b> T1 базы оружия/брони, Breach Ring, топовые кольца/амулеты/пояса, Exceptional (Q21+, 2+ сокета 1H / 3+ 2H), фласки и обереги ilvl 83+</label>
           </div>
         </div>
 
@@ -650,6 +652,10 @@
     if (fsEl) fsEl.onchange = () => { cfg.fontScaleOffset = +fsEl.value; ipc.call('autofilter.saveConfig', { fontScaleOffset: cfg.fontScaleOffset }); renderAutoFilter(host); };
     const unkEl = document.getElementById('af-keep-unk');
     if (unkEl) unkEl.onchange = () => { cfg.keepUnknownNewPatchItems = unkEl.checked; ipc.call('autofilter.saveConfig', { keepUnknownNewPatchItems: unkEl.checked }); };
+    const lvl20El = document.getElementById('af-lvl20-skills');
+    if (lvl20El) lvl20El.onchange = () => { cfg.highlightLvl20SkillGear = lvl20El.checked; ipc.call('autofilter.saveConfig', { highlightLvl20SkillGear: lvl20El.checked }); };
+    const topBasesEl = document.getElementById('af-top-bases');
+    if (topBasesEl) topBasesEl.onchange = () => { cfg.highlightTopEndgameBases = topBasesEl.checked; ipc.call('autofilter.saveConfig', { highlightTopEndgameBases: topBasesEl.checked }); };
 
     // Matrix 14×3 bindings with INSTANT AUTO-SAVE (never lose sounds on tab switch!)
     const caEl = document.getElementById('af-catchall');
@@ -1001,23 +1007,115 @@
   }
 
   // ==================== MODULE: GAME TWEAKS ====================
+  let _gtProgressBound = false;
+  function bindGtProgressOnce() {
+    if (_gtProgressBound) return;
+    _gtProgressBound = true;
+    ipc.on('gametweaks.progress', (p) => {
+      const box = document.getElementById('gt-progress-box');
+      const bar = document.getElementById('gt-progress-bar');
+      const lbl = document.getElementById('gt-progress-label');
+      const det = document.getElementById('gt-progress-detail');
+      if (!box || !bar || !lbl) return;
+      box.style.display = 'block';
+      bar.style.width = Math.max(0, Math.min(100, p.percent || 0)) + '%';
+      lbl.textContent = p.stage || '';
+      if (det) det.textContent = p.detail || '';
+    });
+  }
+
   async function renderGameTweaks(host) {
+    bindGtProgressOnce();
     const d = await ipc.call('gametweaks.getConfig');
     const c = d.config || {};
+    const catalog = d.catalog || [];
+    const appliedSet = new Set((d.appliedPatches || []).map(x => x.toLowerCase()));
+    const savedSet = new Set(Array.isArray(c.ggpxSelected) ? c.ggpxSelected.map(x => x.toLowerCase()) : []);
+    // Миграция старых булевых ключей конфига, если ggpxSelected ещё не сохранялся
+    if (!Array.isArray(c.ggpxSelected)) {
+      if (c.ggpxFog) savedSet.add('minimapreveal');
+      if (c.ggpxMonsterHp) savedSet.add('monsterhpbar');
+      if (c.ggpxDelirium) savedSet.add('nulldeliriumfog');
+      if (c.ggpxNullDarkness) savedSet.add('nulldarkness');
+      if (c.ggpxNullParticles) savedSet.add('nullaoparticles');
+      if (c.ggpxNullEnv) savedSet.add('nullenvironment');
+      appliedSet.forEach(x => savedSet.add(x));
+    }
+
+    const renderPatchItem = (p) => {
+      const isChecked = savedSet.has(p.id);
+      const isApplied = appliedSet.has(p.id);
+      return `
+        <label class="row" style="gap:6px;cursor:pointer;align-items:center">
+          <input type="checkbox" class="gt-patch-cb" data-patch-id="${p.id}" ${isChecked ? 'checked' : ''}/>
+          <span>${p.label}</span>
+          ${isApplied ? '<span style="font-size:10px;padding:1px 5px;border-radius:4px;background:rgba(34,197,94,0.18);color:#4ade80;font-weight:600">активен</span>' : ''}
+          <span title="${p.desc}" style="color:var(--accent);font-weight:700;cursor:help">(i)</span>
+        </label>
+      `;
+    };
+
+    const mapPatches = catalog.filter(p => p.group === 'map');
+    const fpsPatches = catalog.filter(p => p.group === 'fps');
+    const canPatch = d.targetFound && !d.gameRunning && !d.busy;
+
     host.innerHTML = `
       <div class="screen-head">
         <div>
           <div class="screen-title">Оптимизация PoE 2</div>
-          <div class="screen-sub">Безопасный FPS-пресет для poe2_production_Config.ini с бэкапом и откатом в 1 клик</div>
+          <div class="screen-sub">Прямой встроенный патчер файлов PoE 2 (Bundles2 / GGPK) и FPS-пресет конфига с откатом в 1 клик</div>
         </div>
-        <div class="row">
+        <div class="row" style="gap:8px">
+          <span class="status-pill"><span class="dot ${d.targetFound ? 'ok' : 'warn'}"></span>${d.targetFound ? 'Архив PoE 2 найден' : 'Архив PoE 2 не найден'}</span>
           <span class="status-pill"><span class="dot ${d.gameRunning ? 'warn' : 'ok'}"></span>${d.gameRunning ? 'PoE 2 запущена (закройте перед правкой)' : 'PoE 2 закрыта · Можно применять'}</span>
         </div>
       </div>
 
-      <div class="grid-2" style="margin-bottom:14px">
-        <div class="card card-gold">
-          <div class="card-title">Папка игры и настройки FPS</div>
+      <div class="card card-gold" style="margin-bottom:14px">
+        <div class="card-title">Встроенный патчер PoE 2 (туман войны, HP монстров, Делириум, FPS)</div>
+        <div class="screen-sub" style="margin-bottom:10px">
+          Exile Companion сам изменяет файлы клиента PoE 2 (<b>${d.targetFound ? d.targetPath : 'не найден — укажите папку игры ниже'}</b>) без сторонних программ.
+          ${appliedSet.size > 0 ? `<br/>Сейчас активно в игре: <b>${Array.from(appliedSet).join(', ')}</b>` : '<br/>Сейчас в игре: <b>оригинальные файлы (патчей нет)</b>'}
+        </div>
+
+        <div class="field-label" style="font-size:12px;color:var(--accent);font-weight:700;margin-bottom:6px">Карта и обзор</div>
+        <div class="grid-2" style="gap:6px;margin-bottom:12px">
+          ${mapPatches.map(renderPatchItem).join('')}
+        </div>
+
+        <div class="row" style="gap:8px;align-items:center;margin-bottom:12px">
+          <span style="font-size:12px;color:var(--muted)">Коэффициент зума (для «Отдалить камеру»):</span>
+          <input class="input mono" id="gt-zoom-factor" style="width:80px" value="${c.ggpxZoomFactor || '1.5'}" placeholder="1.5"/>
+        </div>
+
+        <div class="field-label" style="font-size:12px;color:var(--accent);font-weight:700;margin-bottom:6px">FPS и очистка эффектов</div>
+        <div class="grid-2" style="gap:6px;margin-bottom:12px">
+          ${fpsPatches.map(renderPatchItem).join('')}
+        </div>
+
+        <div id="gt-progress-box" style="display:${d.busy ? 'block' : 'none'};margin-bottom:12px;padding:8px 10px;border-radius:8px;background:rgba(0,0,0,0.25);border:1px solid var(--border)">
+          <div class="row" style="justify-content:space-between;font-size:12px;margin-bottom:5px">
+            <span id="gt-progress-label">${d.busy ? 'Выполняется операция...' : ''}</span>
+            <span id="gt-progress-detail" class="mono" style="color:var(--muted)"></span>
+          </div>
+          <div style="height:6px;border-radius:4px;background:rgba(255,255,255,0.08);overflow:hidden">
+            <div id="gt-progress-bar" style="height:100%;width:0%;background:var(--accent);transition:width 0.2s"></div>
+          </div>
+        </div>
+
+        <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
+          <button class="btn btn-primary" id="gt-apply-ggpk" ${canPatch ? '' : 'disabled'}>Применить патчи к PoE 2</button>
+          <button class="btn" id="gt-restore-cdn" ${canPatch ? '' : 'disabled'} title="Быстро скачивает оригинальный _.index.bin с официального CDN GGG и удаляет временные бандлы">Сбросить к оригиналу (CDN GGG)</button>
+          <button class="btn" id="gt-backup-ggpk" ${canPatch ? '' : 'disabled'} title="Сохранить локальную копию оригинальных редактируемых файлов PoE 2">Создать локальный бэкап</button>
+          <button class="btn" id="gt-restore-ggpk" ${canPatch && d.hasGgpkBackup ? '' : 'disabled'}>Откатить из бэкапа${d.hasGgpkBackup ? ` (${d.ggpkBackupMb} МБ)` : ''}</button>
+        </div>
+        ${c.lastGgpkAppliedAt ? `<div class="screen-sub" style="margin-top:8px">Последнее применение патчей: ${c.lastGgpkAppliedAt}</div>` : ''}
+        <div class="screen-sub" style="margin-top:6px">Важно: применяйте и откатывайте патчи только при <b>закрытой PoE 2</b>. Если вы сняли галочку с ранее применённого патча, программа сама сначала сбросит старые правки и применит новый набор.</div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Папка игры и настройки poe2_production_Config.ini</div>
+        <div class="grid-2" style="gap:10px;margin-bottom:8px">
           <div class="field">
             <label>Путь к установленной PoE 2</label>
             <div class="row">
@@ -1025,53 +1123,32 @@
               <button class="btn" id="gt-detect">Найти</button>
             </div>
           </div>
-          <div class="field" style="margin-top:8px">
-            <label>Файл конфига</label>
+          <div class="field">
+            <label>Файл конфига (.ini)</label>
             <input class="input mono" readonly value="${d.iniPath || ''}" style="opacity:0.75"/>
           </div>
-          <div class="field-label" style="margin-top:10px;font-size:12px;color:var(--muted)">Выберите, что именно оптимизировать в ini (наведите на <b>(i)</b> для описания):</div>
-          <div class="grid-2" style="margin-top:6px;gap:6px">
-            <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-vsync" ${c.optVsync !== false ? 'checked' : ''}/><span>Отключить VSync</span><span title="Убирает привязку FPS к герцовке монитора и задержку ввода (input lag)." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
-            <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-shadows" ${c.optShadows !== false ? 'checked' : ''}/><span>Тени → Low</span><span title="Упрощает тени от монстров и стен — заметный прирост FPS в бою с минимальной потерей читаемости." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
-            <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-gi" ${c.optGi !== false ? 'checked' : ''}/><span>Отключить GI</span><span title="Global Illumination (глобальное освещение/отражения света). Один из самых тяжёлых эффектов для видеокарты." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
-            <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-bloom" ${c.optBloom !== false ? 'checked' : ''}/><span>Убрать Bloom</span><span title="Убирает яркое размытое свечение от заклинаний и взрывов — меньше слепит глаза и чуть выше FPS." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
-            <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-dynres" ${c.optDynRes !== false ? 'checked' : ''}/><span>Dynamic Res → 60</span><span title="Динамически снижает разрешение только в тяжёлых замесах, чтобы FPS не падал ниже 60." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
-            <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-water" ${c.optWater ? 'checked' : ''}/><span>Вода → Low</span><span title="Упрощает отражения и волны на воде — небольшой прирост FPS на локациях с водой." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
-            <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-lights" ${c.optLights ? 'checked' : ''}/><span>Свет → Low</span><span title="Уменьшает число динамических источников света от скиллов и факелов — помогает на больших паках мобов." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
-          </div>
-          <div class="row" style="margin-top:12px">
-            <button class="btn btn-primary" id="gt-apply">Применить выбранное</button>
-            <button class="btn" id="gt-restore" ${d.hasBackup ? '' : 'disabled'}>Восстановить оригинал</button>
-          </div>
-          ${c.lastAppliedAt ? `<div class="screen-sub" style="margin-top:8px">Последнее применение: ${c.lastAppliedAt}</div>` : ''}
         </div>
-
-        <div class="card">
-          <div class="card-title">Патчи клиента GGPK (через GgpXeditUI)</div>
-          <div class="screen-sub" style="margin-bottom:8px">Прямые правки файлов игры выполняются через <b>GgpXeditUI.exe</b>. Наведите на <b>(i)</b>, чтобы понять эффект каждого патча:</div>
-          <div class="grid-2" style="gap:6px;margin-bottom:10px">
-            <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-fog" ${c.ggpxFog ? 'checked' : ''}/><span>Туман войны</span><span title="Делает карту прозрачнее: видно геометрию локации заранее, но сохраняется отличие, где вы уже были." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
-            <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-mhp" ${c.ggpxMonsterHp ? 'checked' : ''}/><span>HP монстров</span><span title="Всегда показывает полоски здоровья над всеми врагами, даже если вы ещё не нанесли им урон." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
-            <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-del" ${c.ggpxDelirium ? 'checked' : ''}/><span>Без Делириума</span><span title="Убирает серый туман и дымку Делириума — резко повышает видимость механик и FPS на сочных картах." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
-            <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-dark" ${c.ggpxNullDarkness ? 'checked' : ''}/><span>nulldarkness</span><span title="Убирает эффекты затемнения и виньетку на тёмных картах и в подземельях — всё становится светлее." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
-            <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-part" ${c.ggpxNullParticles ? 'checked' : ''}/><span>nullaoparticles</span><span title="Отключает фоновые частицы (пыль, искры, дым, мелкий мусор в воздухе) — снижает нагрузку на видеокарту." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
-            <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-env" ${c.ggpxNullEnv ? 'checked' : ''}/><span>nullenvironment</span><span title="Убирает декоративные эффекты окружения (дождь, туман, трава/листва, блики) — сильный буст FPS, но проще картинка." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
-          </div>
-          <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
-            <button class="btn btn-primary" id="gt-launch-ggpx" ${d.ggpxFound ? '' : 'disabled'}>Запустить GgpXeditUI</button>
-            <button class="btn" id="gt-restore-ggpx" ${d.ggpxBackupCount > 0 ? '' : 'disabled'}>Восстановить (бэкапы: ${d.ggpxBackupCount || 0})</button>
-            <span class="status-pill"><span class="dot ${d.ggpxFound ? 'ok' : 'warn'}"></span>${d.ggpxFound ? 'GgpXeditUI найден' : 'GgpXeditUI не найден'}</span>
-          </div>
-          <div class="screen-sub" style="margin-top:8px">Важно: правки GGPK и их откат выполняются при <b>закрытой PoE 2</b> (в Steam также можно восстановить оригинал через «Проверить целостность файлов игры»).</div>
+        <div class="field-label" style="margin-top:6px;font-size:12px;color:var(--muted)">Официальные настройки графики в ini (наведите на <b>(i)</b> для описания):</div>
+        <div class="grid-2" style="margin-top:6px;gap:6px">
+          <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-vsync" ${c.optVsync !== false ? 'checked' : ''}/><span>Отключить VSync</span><span title="Убирает привязку FPS к герцовке монитора и задержку ввода (input lag)." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
+          <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-shadows" ${c.optShadows !== false ? 'checked' : ''}/><span>Тени → Low</span><span title="Упрощает тени от монстров и стен — заметный прирост FPS в бою с минимальной потерей читаемости." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
+          <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-gi" ${c.optGi !== false ? 'checked' : ''}/><span>Отключить GI</span><span title="Global Illumination (глобальное освещение/отражения света). Один из самых тяжёлых эффектов для видеокарты." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
+          <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-bloom" ${c.optBloom !== false ? 'checked' : ''}/><span>Убрать Bloom</span><span title="Убирает яркое размытое свечение от заклинаний и взрывов — меньше слепит глаза и чуть выше FPS." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
+          <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-dynres" ${c.optDynRes !== false ? 'checked' : ''}/><span>Dynamic Res → 60</span><span title="Динамически снижает разрешение только в тяжёлых замесах, чтобы FPS не падал ниже 60." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
+          <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-water" ${c.optWater ? 'checked' : ''}/><span>Вода → Low</span><span title="Упрощает отражения и волны на воде — небольшой прирост FPS на локациях с водой." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
+          <label class="row" style="gap:6px;cursor:pointer"><input type="checkbox" id="gt-lights" ${c.optLights ? 'checked' : ''}/><span>Свет → Low</span><span title="Уменьшает число динамических источников света от скиллов и факелов — помогает на больших паках мобов." style="color:var(--accent);font-weight:700;cursor:help">(i)</span></label>
         </div>
+        <div class="row" style="margin-top:12px">
+          <button class="btn btn-primary" id="gt-apply">Применить ini-пресет</button>
+          <button class="btn" id="gt-restore" ${d.hasBackup ? '' : 'disabled'}>Восстановить ini</button>
+        </div>
+        ${c.lastAppliedAt ? `<div class="screen-sub" style="margin-top:8px">Последнее применение ini: ${c.lastAppliedAt}</div>` : ''}
       </div>
     `;
 
-    document.getElementById('gt-detect').onclick = async () => {
-      const r = await ipc.call('gametweaks.detectDir');
-      if (r.found) { document.getElementById('gt-dir').value = r.path; toast('Папка PoE 2 найдена!'); }
-      else toast('Папка игры не найдена автоматически — укажите вручную');
-    };
+    const getSelectedPatches = () =>
+      Array.from(host.querySelectorAll('.gt-patch-cb:checked')).map(el => el.getAttribute('data-patch-id'));
+
     const readGtOpts = () => ({
       poe2GameDir: document.getElementById('gt-dir').value,
       optVsync: document.getElementById('gt-vsync').checked,
@@ -1081,30 +1158,72 @@
       optDynRes: document.getElementById('gt-dynres').checked,
       optWater: document.getElementById('gt-water').checked,
       optLights: document.getElementById('gt-lights').checked,
-      ggpxFog: document.getElementById('gt-fog').checked,
-      ggpxMonsterHp: document.getElementById('gt-mhp').checked,
-      ggpxDelirium: document.getElementById('gt-del').checked,
-      ggpxNullDarkness: document.getElementById('gt-dark').checked,
-      ggpxNullParticles: document.getElementById('gt-part').checked,
-      ggpxNullEnv: document.getElementById('gt-env').checked
+      ggpxSelected: getSelectedPatches(),
+      ggpxZoomFactor: document.getElementById('gt-zoom-factor').value || '1.5'
     });
-    ['gt-vsync','gt-shadows','gt-gi','gt-bloom','gt-dynres','gt-water','gt-lights','gt-fog','gt-mhp','gt-del','gt-dark','gt-part','gt-env'].forEach(id => {
+
+    const saveOpts = () => ipc.call('gametweaks.saveConfig', readGtOpts());
+
+    document.getElementById('gt-detect').onclick = async () => {
+      const r = await ipc.call('gametweaks.detectDir');
+      if (r.found) {
+        document.getElementById('gt-dir').value = r.path;
+        toast('Папка PoE 2 найдена!');
+        renderGameTweaks(host);
+      } else {
+        toast('Папка игры не найдена автоматически — укажите вручную');
+      }
+    };
+    document.getElementById('gt-dir').onchange = async () => {
+      await saveOpts();
+      renderGameTweaks(host);
+    };
+    document.getElementById('gt-zoom-factor').onchange = saveOpts;
+    ['gt-vsync','gt-shadows','gt-gi','gt-bloom','gt-dynres','gt-water','gt-lights'].forEach(id => {
       const el = document.getElementById(id);
-      if (el) el.onchange = () => ipc.call('gametweaks.saveConfig', readGtOpts());
+      if (el) el.onchange = saveOpts;
     });
-    const lgBtn = document.getElementById('gt-launch-ggpx');
-    if (lgBtn) lgBtn.onclick = async () => {
-      await ipc.call('gametweaks.saveConfig', readGtOpts());
-      const r = await ipc.call('gametweaks.launchGgpx');
-      toast(r.message);
+    host.querySelectorAll('.gt-patch-cb').forEach(el => { el.onchange = saveOpts; });
+
+    const setGgpkButtonsDisabled = (disabled) => {
+      ['gt-apply-ggpk','gt-restore-cdn','gt-backup-ggpk','gt-restore-ggpk'].forEach(id => {
+        const b = document.getElementById(id);
+        if (b) b.disabled = disabled;
+      });
     };
-    const rgBtn = document.getElementById('gt-restore-ggpx');
-    if (rgBtn) rgBtn.onclick = async () => {
-      const r = await ipc.call('gametweaks.openGgpxBackup');
+
+    document.getElementById('gt-apply-ggpk').onclick = async () => {
+      const opts = readGtOpts();
+      await ipc.call('gametweaks.saveConfig', opts);
+      setGgpkButtonsDisabled(true);
+      const r = await ipc.call('gametweaks.applyGgpk', { patches: opts.ggpxSelected, zoomFactor: opts.ggpxZoomFactor });
       toast(r.message);
+      renderGameTweaks(host);
     };
+    document.getElementById('gt-restore-cdn').onclick = async () => {
+      await saveOpts();
+      setGgpkButtonsDisabled(true);
+      const r = await ipc.call('gametweaks.restoreGgpkCdn');
+      toast(r.message);
+      renderGameTweaks(host);
+    };
+    document.getElementById('gt-backup-ggpk').onclick = async () => {
+      await saveOpts();
+      setGgpkButtonsDisabled(true);
+      const r = await ipc.call('gametweaks.createGgpkBackup');
+      toast(r.message);
+      renderGameTweaks(host);
+    };
+    document.getElementById('gt-restore-ggpk').onclick = async () => {
+      await saveOpts();
+      setGgpkButtonsDisabled(true);
+      const r = await ipc.call('gametweaks.restoreGgpkBackup');
+      toast(r.message);
+      renderGameTweaks(host);
+    };
+
     document.getElementById('gt-apply').onclick = async () => {
-      await ipc.call('gametweaks.saveConfig', readGtOpts());
+      await saveOpts();
       const r = await ipc.call('gametweaks.applyIniPreset');
       toast(r.message);
       renderGameTweaks(host);

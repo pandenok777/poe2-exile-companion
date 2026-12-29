@@ -11,12 +11,37 @@
     <AssemblyName>ExileCompanion</AssemblyName>
     <RootNamespace>ExileCompanion</RootNamespace>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-    <Version>1.0.0</Version>
+    <Version>2.14.0</Version>
     <Product>PoE 2 Exile Companion</Product>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="GgpXedit">
+      <HintPath>libs\ggpx\GgpXedit.dll</HintPath>
+    </Reference>
+    <Reference Include="LibBundle3">
+      <HintPath>libs\ggpx\LibBundle3.dll</HintPath>
+    </Reference>
+    <Reference Include="LibBundledGGPK3">
+      <HintPath>libs\ggpx\LibBundledGGPK3.dll</HintPath>
+    </Reference>
+    <Reference Include="LibGGPK3">
+      <HintPath>libs\ggpx\LibGGPK3.dll</HintPath>
+    </Reference>
+    <Reference Include="SystemExtensions">
+      <HintPath>libs\ggpx\SystemExtensions.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="libs\ggpx\oo2core.dll">
+      <Link>oo2core.dll</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
 
   <ItemGroup>
