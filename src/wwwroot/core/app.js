@@ -11,6 +11,7 @@
     styleHistory: [],
     styleHistoryIdx: -1,
     farmFilter: {
+      character: 'all', // 'all' | '<CharName>' | '__none__'
       period: 'all', // 'all' | 'today' | 'last10' | 'last25'
       tier: 'all',   // 'all' | '16' | '15' | 'le14'
       activity: 'all',
@@ -1343,10 +1344,12 @@
     const c = d.config || {};
     const cur = d.currentRun;
     const pl = d.player || {};
+    const chars = d.characters || [];
     const divToC = d.divToChaos || 25;
     const allRuns = d.allRuns || d.recentRuns || [];
     const recs = d.recommendations || [];
     const f = state.farmFilter;
+    const hasUnboundRuns = allRuns.some(r => !r.characterName);
 
     const fmtNum = (n) => Math.round(n || 0).toLocaleString('ru-RU');
     const fmtGold = (n) => {
@@ -1377,6 +1380,10 @@
     // 1. Применяем быстрые фильтры
     const todayStr = new Date().toDateString();
     let filtered = allRuns.slice();
+    if (f.character && f.character !== 'all') {
+      if (f.character === '__none__') filtered = filtered.filter(r => !r.characterName);
+      else filtered = filtered.filter(r => (r.characterName || '').toLowerCase() === f.character.toLowerCase());
+    }
     if (f.period === 'today') filtered = filtered.filter(r => r.startedAtUtc && new Date(r.startedAtUtc).toDateString() === todayStr);
     else if (f.period === 'last10') filtered = filtered.slice(0, 10);
     else if (f.period === 'last25') filtered = filtered.slice(0, 25);
@@ -1395,11 +1402,15 @@
       const q = f.search.trim().toLowerCase();
       filtered = filtered.filter(r =>
         (r.mapName || '').toLowerCase().includes(q) ||
+        (r.characterName || '').toLowerCase().includes(q) ||
         (r.activities || []).some(a => a.toLowerCase().includes(q)) ||
         (r.lootNotes || []).some(n => n.toLowerCase().includes(q)));
     }
 
-    const isFiltered = f.period !== 'all' || f.tier !== 'all' || f.activity !== 'all' || f.onlyProfit || f.noDeaths || !!(f.search && f.search.trim());
+    const isFiltered = f.character !== 'all' || f.period !== 'all' || f.tier !== 'all' || f.activity !== 'all' || f.onlyProfit || f.noDeaths || !!(f.search && f.search.trim());
+    const selChar = (f.character !== 'all' && f.character !== '__none__')
+      ? chars.find(x => x.name.toLowerCase() === f.character.toLowerCase())
+      : (pl.ok ? { name: pl.name, level: pl.level, levelPct: pl.levelPct, xpToNext: pl.xpToNext, str: pl.str, dex: pl.dex, intel: pl.intel } : null);
 
     // 2. Пересчитываем KPI по отфильтрованной выборке
     const mapSec = filtered.reduce((s, r) => s + (r.activeSeconds || 0), 0);
@@ -1517,6 +1528,18 @@
       </div>
 
       <div class="card" style="margin-bottom:12px;padding:9px 12px">
+        <div class="row" style="gap:5px;flex-wrap:wrap;align-items:center;margin-bottom:7px;padding-bottom:7px;border-bottom:1px solid rgba(255,255,255,0.06)">
+          <span class="screen-sub" style="margin-right:2px">Персонаж:</span>
+          <button class="btn ft-f-char" data-val="all" style="padding:2px 9px;font-size:11.5px;${chipStyle(f.character === 'all')}">Все персонажи${chars.length > 0 ? ` (${chars.length})` : ''}</button>
+          ${chars.map(ch =>
+            `<button class="btn ft-f-char" data-val="${ch.name.replace(/"/g, '&quot;')}" style="padding:2px 9px;font-size:11.5px;display:inline-flex;align-items:center;gap:5px;${chipStyle(f.character.toLowerCase() === ch.name.toLowerCase())}">
+              ${ch.isCurrent ? '<span class="dot ok" style="width:6px;height:6px"></span>' : ''}
+              <span>${ch.name}</span>
+              ${ch.level ? `<span style="opacity:0.65;font-size:10.5px">Ур.${ch.level}</span>` : ''}
+            </button>`
+          ).join('')}
+          ${hasUnboundRuns ? `<button class="btn ft-f-char" data-val="__none__" style="padding:2px 8px;font-size:11px;${chipStyle(f.character === '__none__')}">Старые (без привязки)</button>` : ''}
+        </div>
         <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between">
           <div class="row" style="gap:5px;flex-wrap:wrap;align-items:center">
             <span class="screen-sub" style="margin-right:2px">Период:</span>
@@ -1558,7 +1581,7 @@
         <div class="card" style="padding:10px 12px">
           <div class="screen-sub">Опыт (XP/час)</div>
           <div class="mono" style="font-size:18px;font-weight:700;color:#60A5FA">${fmtXp(xpPerHr)}/ч</div>
-          <div class="screen-sub mono">${pl.ok ? `Ур.${pl.level} (${pl.levelPct}%)${mapsToLvl ? ` · ~${mapsToLvl} карт` : ''}` : `Всего ${fmtXp(totalXp, true)}`}</div>
+          <div class="screen-sub mono">${selChar && selChar.level ? `Ур.${selChar.level} (${selChar.levelPct}%)${mapsToLvl ? ` · ~${mapsToLvl} карт` : ''}` : `Всего ${fmtXp(totalXp, true)}`}</div>
         </div>
         <div class="card" style="padding:10px 12px">
           <div class="screen-sub">Золото</div>
@@ -1593,6 +1616,58 @@
         </div>
       </div>
 
+      <div class="card" style="margin-bottom:12px">
+        <div class="card-title">
+          <span>Персонажи и общая сводка (клик по строке — фильтр по персонажу)</span>
+          <span class="screen-sub mono">${pl.ok && pl.name ? `В игре: ${pl.name} · Ур.${pl.level} (${pl.levelPct}%)` : 'Персонаж определится автоматически при подключении PoE 2'}</span>
+        </div>
+        ${chars.length === 0 ? '<div class="screen-sub">Пока нет данных о персонажах — запустите PoE 2 от имени Администратора, имя и уровень подтянутся автоматически.</div>' : `
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th>Персонаж</th>
+                <th>Уровень и XP</th>
+                <th>СИЛ / ЛВК / ИНТ</th>
+                <th>Карт</th>
+                <th>Время</th>
+                <th>Профит</th>
+                <th>Div/ч</th>
+                <th>Золото/ч</th>
+                <th>XP/ч</th>
+                <th>☠ / Выжив.</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${chars.map(ch => {
+                const isSel = f.character.toLowerCase() === ch.name.toLowerCase();
+                return `
+                  <tr class="ft-char-row" data-name="${ch.name.replace(/"/g, '&quot;')}" style="cursor:pointer;${isSel ? 'background:rgba(212,168,83,0.12)' : ''}">
+                    <td>
+                      <div class="row" style="gap:6px;align-items:center">
+                        ${ch.isCurrent ? '<span class="dot ok" title="Сейчас в игре"></span>' : '<span class="dot" style="opacity:0.35"></span>'}
+                        <b>${ch.name}</b>
+                      </div>
+                    </td>
+                    <td style="min-width:130px">
+                      <div class="mono" style="font-size:11.5px;margin-bottom:2px"><b style="color:#60A5FA">Ур.${ch.level || '?'}</b> <span style="opacity:0.75">${ch.levelPct ?? 0}%</span>${ch.xpToNext ? ` <span class="screen-sub">(-${fmtXp(ch.xpToNext)})</span>` : ''}</div>
+                      <div style="height:4px;border-radius:2px;background:rgba(255,255,255,0.08);overflow:hidden">
+                        <div style="height:100%;width:${Math.min(100, ch.levelPct || 0)}%;background:#60A5FA"></div>
+                      </div>
+                    </td>
+                    <td class="mono" style="font-size:11.5px;color:var(--muted)">${ch.str || ch.dex || ch.intel ? `<span style="color:#F87171">${ch.str}</span> / <span style="color:#34D399">${ch.dex}</span> / <span style="color:#60A5FA">${ch.intel}</span>` : '—'}</td>
+                    <td class="mono">${ch.runsCount}</td>
+                    <td class="mono">${ch.totalTimeMin}м</td>
+                    <td class="mono" style="color:${ch.totalProfitDiv >= 0 ? '#34D399' : '#F87171'};font-weight:700">${ch.totalProfitDiv} div</td>
+                    <td class="mono" style="color:var(--accent);font-weight:700">${ch.divPerHour}</td>
+                    <td class="mono" style="color:#FBBF24">${fmtGold(ch.goldPerHour)}</td>
+                    <td class="mono" style="color:#60A5FA">${fmtXp(ch.xpPerHour)}</td>
+                    <td class="mono">${ch.totalDeaths} · ${ch.surviveRatePct}%</td>
+                  </tr>`;
+              }).join('')}
+            </tbody>
+          </table>`}
+      </div>
+
       <div class="grid-2" style="margin-bottom:12px">
         <div class="card">
           <div class="card-title">
@@ -1616,7 +1691,7 @@
               Трекер полностью автоматический: сам фиксирует вход на карту, тир, время, активности, выпавший лут (без дублей по EntityId), <b>золото</b> и <b>полученный опыт (XP)</b>.
               ${pl.ok ? `<div style="margin-top:8px;padding:7px 10px;border-radius:6px;background:rgba(96,165,250,0.08);border:1px solid rgba(96,165,250,0.25)">
                 <div class="row" style="justify-content:space-between;font-size:12px;margin-bottom:4px">
-                  <span>Персонаж: <b style="color:#60A5FA">Уровень ${pl.level}</b></span>
+                  <span><b>${pl.name || 'Персонаж'}</b> · <b style="color:#60A5FA">Уровень ${pl.level}</b></span>
                   <span class="mono">${pl.levelPct}% · до ур.${pl.level + 1}: <b>${fmtXp(pl.xpToNext)} XP</b></span>
                 </div>
                 <div style="height:6px;border-radius:3px;background:rgba(255,255,255,0.08);overflow:hidden">
@@ -1700,6 +1775,7 @@
           <thead>
             <tr>
               <th class="ft-sort" data-col="date" style="cursor:pointer">Дата${sortArrow('date')}</th>
+              <th>Персонаж</th>
               <th>Карта</th>
               <th class="ft-sort" data-col="tier" style="cursor:pointer">Тир${sortArrow('tier')}</th>
               <th class="ft-sort" data-col="time" style="cursor:pointer">Время${sortArrow('time')}</th>
@@ -1712,7 +1788,7 @@
             </tr>
           </thead>
           <tbody>
-            ${sortedRuns.length === 0 ? '<tr><td colspan="10" style="color:var(--muted)">Нет забегов по выбранному фильтру — пробегите карту в PoE 2 или сбросьте фильтры</td></tr>' :
+            ${sortedRuns.length === 0 ? '<tr><td colspan="11" style="color:var(--muted)">Нет забегов по выбранному фильтру — пробегите карту в PoE 2 или сбросьте фильтры</td></tr>' :
               sortedRuns.slice(0, 50).map(r => {
                 const isExp = f.expandedId === r.id;
                 const notes = r.lootNotes || [];
@@ -1720,6 +1796,7 @@
                 return `
                   <tr class="ft-run-row" data-id="${r.id}" style="cursor:pointer">
                     <td class="mono" style="font-size:11px;color:var(--muted)">${fmtWhen(r.startedAtUtc)}</td>
+                    <td style="font-size:11.5px;color:var(--muted)">${r.characterName || '—'}</td>
                     <td><b>${r.mapName}</b></td>
                     <td class="mono">T${r.tier}</td>
                     <td class="mono">${Math.round((r.activeSeconds || 0) / 60 * 10) / 10}м</td>
@@ -1730,8 +1807,8 @@
                     <td class="mono" style="color:${(r.profitDiv || 0) >= 0 ? '#34D399' : '#F87171'};font-weight:700">${r.profitDiv ?? 0} div</td>
                     <td class="mono" style="font-size:11px;color:var(--muted)">${notes.length > 0 ? `${notes.length} поз. ${isExp ? '▲' : '▼'}` : '—'}</td>
                   </tr>
-                  ${isExp ? `<tr><td colspan="10" style="background:rgba(255,255,255,0.025);padding:8px 12px">
-                    <div class="screen-sub" style="margin-bottom:4px">Выручка: <b>${r.revenueDiv ?? 0} div</b> · Затраты: <b>${r.costDiv ?? 0} div</b> · Золото: <b>${fmtNum(r.goldFound || 0)}</b> · Опыт: <b>${fmtNum(r.xpGained || 0)} XP</b></div>
+                  ${isExp ? `<tr><td colspan="11" style="background:rgba(255,255,255,0.025);padding:8px 12px">
+                    <div class="screen-sub" style="margin-bottom:4px">Персонаж: <b>${r.characterName || 'Без привязки'}</b> · Выручка: <b>${r.revenueDiv ?? 0} div</b> · Затраты: <b>${r.costDiv ?? 0} div</b> · Золото: <b>${fmtNum(r.goldFound || 0)}</b> · Опыт: <b>${fmtNum(r.xpGained || 0)} XP</b></div>
                     <div class="mono" style="font-size:11.5px;display:flex;flex-wrap:wrap;gap:6px">
                       ${notes.length > 0 ? notes.map(n => `<span style="padding:2px 6px;border-radius:4px;background:rgba(255,255,255,0.05)">${n}</span>`).join('') : '<span class="screen-sub">Ценный дроп не зафиксирован</span>'}
                     </div>
@@ -1743,6 +1820,12 @@
     `;
 
     // Привязка фильтров и сортировки (перерисовка мгновенно без лишнего IPC)
+    host.querySelectorAll('.ft-f-char').forEach(b => b.onclick = () => { f.character = b.dataset.val; renderFarmTracker(host, d); });
+    host.querySelectorAll('.ft-char-row').forEach(tr => tr.onclick = () => {
+      const nm = tr.dataset.name;
+      f.character = f.character.toLowerCase() === nm.toLowerCase() ? 'all' : nm;
+      renderFarmTracker(host, d);
+    });
     host.querySelectorAll('.ft-f-period').forEach(b => b.onclick = () => { f.period = b.dataset.val; renderFarmTracker(host, d); });
     host.querySelectorAll('.ft-f-tier').forEach(b => b.onclick = () => { f.tier = b.dataset.val; renderFarmTracker(host, d); });
     host.querySelectorAll('.ft-f-act').forEach(b => b.onclick = () => { f.activity = b.dataset.val; renderFarmTracker(host, d); });
@@ -1758,7 +1841,7 @@
     };
     const clearBtn = document.getElementById('ft-f-clear');
     if (clearBtn) clearBtn.onclick = () => {
-      f.period = 'all'; f.tier = 'all'; f.activity = 'all'; f.onlyProfit = false; f.noDeaths = false; f.search = '';
+      f.character = 'all'; f.period = 'all'; f.tier = 'all'; f.activity = 'all'; f.onlyProfit = false; f.noDeaths = false; f.search = '';
       renderFarmTracker(host, d);
     };
     host.querySelectorAll('.ft-sort').forEach(th => th.onclick = () => {
@@ -1823,6 +1906,58 @@
           <button class="btn btn-primary" id="cp-vendor-rx">Vendor Regex</button>
           <button class="btn" id="cp-reset" style="color:#FCA5A5">Новый персонаж</button>
         </div>
+      </div>
+
+      <div class="card" style="margin-bottom:12px">
+        <div class="card-title">
+          <span>Персонажи и общая сводка (клик по строке — фильтр по персонажу)</span>
+          <span class="screen-sub mono">${pl.ok && pl.name ? `В игре: ${pl.name} · Ур.${pl.level} (${pl.levelPct}%)` : 'Персонаж определится автоматически при подключении PoE 2'}</span>
+        </div>
+        ${chars.length === 0 ? '<div class="screen-sub">Пока нет данных о персонажах — запустите PoE 2 от имени Администратора, имя и уровень подтянутся автоматически.</div>' : `
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th>Персонаж</th>
+                <th>Уровень и XP</th>
+                <th>СИЛ / ЛВК / ИНТ</th>
+                <th>Карт</th>
+                <th>Время</th>
+                <th>Профит</th>
+                <th>Div/ч</th>
+                <th>Золото/ч</th>
+                <th>XP/ч</th>
+                <th>☠ / Выжив.</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${chars.map(ch => {
+                const isSel = f.character.toLowerCase() === ch.name.toLowerCase();
+                return `
+                  <tr class="ft-char-row" data-name="${ch.name.replace(/"/g, '&quot;')}" style="cursor:pointer;${isSel ? 'background:rgba(212,168,83,0.12)' : ''}">
+                    <td>
+                      <div class="row" style="gap:6px;align-items:center">
+                        ${ch.isCurrent ? '<span class="dot ok" title="Сейчас в игре"></span>' : '<span class="dot" style="opacity:0.35"></span>'}
+                        <b>${ch.name}</b>
+                      </div>
+                    </td>
+                    <td style="min-width:130px">
+                      <div class="mono" style="font-size:11.5px;margin-bottom:2px"><b style="color:#60A5FA">Ур.${ch.level || '?'}</b> <span style="opacity:0.75">${ch.levelPct ?? 0}%</span>${ch.xpToNext ? ` <span class="screen-sub">(-${fmtXp(ch.xpToNext)})</span>` : ''}</div>
+                      <div style="height:4px;border-radius:2px;background:rgba(255,255,255,0.08);overflow:hidden">
+                        <div style="height:100%;width:${Math.min(100, ch.levelPct || 0)}%;background:#60A5FA"></div>
+                      </div>
+                    </td>
+                    <td class="mono" style="font-size:11.5px;color:var(--muted)">${ch.str || ch.dex || ch.intel ? `<span style="color:#F87171">${ch.str}</span> / <span style="color:#34D399">${ch.dex}</span> / <span style="color:#60A5FA">${ch.intel}</span>` : '—'}</td>
+                    <td class="mono">${ch.runsCount}</td>
+                    <td class="mono">${ch.totalTimeMin}м</td>
+                    <td class="mono" style="color:${ch.totalProfitDiv >= 0 ? '#34D399' : '#F87171'};font-weight:700">${ch.totalProfitDiv} div</td>
+                    <td class="mono" style="color:var(--accent);font-weight:700">${ch.divPerHour}</td>
+                    <td class="mono" style="color:#FBBF24">${fmtGold(ch.goldPerHour)}</td>
+                    <td class="mono" style="color:#60A5FA">${fmtXp(ch.xpPerHour)}</td>
+                    <td class="mono">${ch.totalDeaths} · ${ch.surviveRatePct}%</td>
+                  </tr>`;
+              }).join('')}
+            </tbody>
+          </table>`}
       </div>
 
       <div class="grid-2" style="margin-bottom:12px">

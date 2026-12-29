@@ -51,7 +51,8 @@ public sealed class Offsets
     public int Ritual_WindowIsVisible { get; set; } = 0x28;
     public int Ritual_ItemsVectorOffset { get; set; } = 0xE0;
 
-    // Verified live Player component offsets (PoE 2 Build 333965: PlayerComp+0x1E0 = uint XP, +0x20C = byte Level)
+    // Verified live Player component offsets (PoE 2 Build 333965: +0x1B0 std::wstring Name, +0x1E0 uint XP, +0x1E4 Str/Dex/Int, +0x20C byte Level)
+    public int Player_Name { get; set; } = 0x1B0;
     public int Player_Experience { get; set; } = 0x1E0;
     public int Player_Level { get; set; } = 0x20C;
 
@@ -479,6 +480,18 @@ public sealed class GameMemory : IDisposable
         return Encoding.Unicode.GetString(ReadBytes(dataAddr, len * 2));
     }
 
+    public string ReadStdWString(long addr, int maxChars = 64)
+    {
+        var hdr = ReadBytes(addr, 32);
+        int len = BitConverter.ToInt32(hdr, 16);
+        int cap = BitConverter.ToInt32(hdr, 24);
+        if (len <= 0 || len > maxChars || cap < len || cap > 512) return "";
+        byte[] raw = cap <= 7 ? hdr[..(len * 2)] : ReadBytes(BitConverter.ToInt64(hdr, 0), len * 2);
+        var s = Encoding.Unicode.GetString(raw);
+        foreach (char ch in s) if (ch < 32 || ch == 0xFFFD) return "";
+        return s.Trim();
+    }
+
     public string ReadNullTerminatedUnicode(long addr, int maxChars = 128)
     {
         var raw = ReadBytes(addr, maxChars * 2);
@@ -553,7 +566,7 @@ public sealed class ThreatScanResult
 
 public sealed record WorldDropItem(uint EntityId, string MetaPath, string RuBaseName, string ArtPath, int StackSize);
 
-public sealed record PlayerProgressResult(bool Ok, int Level, uint Xp, string? Error = null);
+public sealed record PlayerProgressResult(bool Ok, string CharacterName, int Level, uint Xp, int Str, int Dex, int Intel, string? Error = null);
 
 public sealed class ThreatScanner
 {
@@ -603,20 +616,24 @@ public sealed class ThreatScanner
     public PlayerProgressResult ReadPlayerProgress()
     {
         long area = GetAreaInstance(out var err);
-        if (area == 0) return new PlayerProgressResult(false, 0, 0, err);
+        if (area == 0) return new PlayerProgressResult(false, "", 0, 0, 0, 0, 0, err);
         long player = _m.ReadPtr(area + _o.AreaInstance_LocalPlayer);
-        if (!_m.IsReadable(player)) return new PlayerProgressResult(false, 0, 0, "Персонаж не найден");
+        if (!_m.IsReadable(player)) return new PlayerProgressResult(false, "", 0, 0, 0, 0, 0, "Персонаж не найден");
         long details = _m.ReadPtr(player + _o.Entity_EntityDetailsPtr);
-        if (!_m.IsReadable(details)) return new PlayerProgressResult(false, 0, 0, "EntityDetails недоступен");
+        if (!_m.IsReadable(details)) return new PlayerProgressResult(false, "", 0, 0, 0, 0, 0, "EntityDetails недоступен");
         var comps = ResolveComponents(player, details);
         if (!comps.TryGetValue("Player", out long pComp) || !_m.IsReadable(pComp))
-            return new PlayerProgressResult(false, 0, 0, "Компонент Player не найден");
+            return new PlayerProgressResult(false, "", 0, 0, 0, 0, 0, "Компонент Player не найден");
 
+        string name = _m.ReadStdWString(pComp + _o.Player_Name, 48);
         uint xp = unchecked((uint)_m.ReadInt(pComp + _o.Player_Experience));
+        int str = _m.ReadInt(pComp + _o.Player_Experience + 4);
+        int dex = _m.ReadInt(pComp + _o.Player_Experience + 8);
+        int intel = _m.ReadInt(pComp + _o.Player_Experience + 12);
         int lvl = _m.ReadByte(pComp + _o.Player_Level);
         if (lvl < 1 || lvl > 100)
-            return new PlayerProgressResult(false, lvl, xp, $"Неожиданный уровень ({lvl})");
-        return new PlayerProgressResult(true, lvl, xp);
+            return new PlayerProgressResult(false, name, lvl, xp, str, dex, intel, $"Неожиданный уровень ({lvl})");
+        return new PlayerProgressResult(true, name, lvl, xp, str, dex, intel);
     }
 
     private void ReadVital(long addr, out int current, out int total, out double percent)

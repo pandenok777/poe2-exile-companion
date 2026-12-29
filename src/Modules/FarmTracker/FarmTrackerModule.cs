@@ -12,6 +12,7 @@ namespace ExileCompanion.Modules.FarmTracker;
 public sealed class FarmMapRun
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
+    public string CharacterName { get; set; } = "";
     public string MapCode { get; set; } = "";
     public string MapName { get; set; } = "";
     public string Seed { get; set; } = "";
@@ -36,10 +37,24 @@ public sealed class FarmMapRun
     public double ProfitDiv => Math.Round(RevenueDiv - CostDiv, 3);
 }
 
+public sealed class FarmCharacterProfile
+{
+    public string Name { get; set; } = "";
+    public int Level { get; set; }
+    public uint Xp { get; set; }
+    public double LevelPct { get; set; }
+    public long XpToNext { get; set; }
+    public int Str { get; set; }
+    public int Dex { get; set; }
+    public int Intel { get; set; }
+    public DateTime LastSeenUtc { get; set; } = DateTime.UtcNow;
+}
+
 public sealed class FarmStatsStore
 {
     public List<FarmMapRun> Runs { get; set; } = new();
     public double TotalHideoutSeconds { get; set; }
+    public Dictionary<string, FarmCharacterProfile> Characters { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 public sealed class FarmTrackerModule : ICompanionModule
@@ -100,10 +115,14 @@ public sealed class FarmTrackerModule : ICompanionModule
     private string _autoLootStatus = "Ожидание карты...";
     private int _autoLootCountCurrentMap;
     private bool _playerOk;
+    private string _playerName = "";
     private int _playerLevel;
     private uint _playerXp;
     private double _playerLevelPct;
     private long _playerXpToNext;
+    private int _playerStr;
+    private int _playerDex;
+    private int _playerIntel;
     private System.Threading.Timer? _pollTimer;
     private readonly object _lock = new();
 
@@ -279,7 +298,8 @@ public sealed class FarmTrackerModule : ICompanionModule
                 if (prog.Ok)
                 {
                     var (pct, _) = ComputeLevelProgress(prog.Level, prog.Xp);
-                    xpInfo = $" · Персонаж: Ур.{prog.Level} ({pct:0.#}%, {prog.Xp:N0} XP)";
+                    var nm = string.IsNullOrEmpty(prog.CharacterName) ? "Персонаж" : prog.CharacterName;
+                    xpInfo = $" · {nm}: Ур.{prog.Level} ({pct:0.#}%, {prog.Xp:N0} XP)";
                 }
                 if (!ok)
                     return Task.FromResult<object?>(new { ok = false, message = $"Ошибка чтения памяти: {note}{xpInfo}" });
@@ -446,21 +466,47 @@ public sealed class FarmTrackerModule : ICompanionModule
             }
             var scanner = new ThreatScanner(offsets, mem);
 
-            // Всегда читаем текущий уровень и XP персонажа (даже в убежище — чтобы UI показывал актуальный прогресс)
+            // Всегда читаем текущий уровень, имя и XP персонажа (даже в убежище — чтобы UI показывал актуальный прогресс)
             var prog = scanner.ReadPlayerProgress();
             if (prog.Ok)
             {
                 var (pct, xpNext) = ComputeLevelProgress(prog.Level, prog.Xp);
                 lock (_lock)
                 {
+                    bool charChanged = !string.IsNullOrEmpty(prog.CharacterName) &&
+                        (!prog.CharacterName.Equals(_playerName, StringComparison.OrdinalIgnoreCase) || _playerLevel != prog.Level);
                     _playerOk = true;
+                    if (!string.IsNullOrEmpty(prog.CharacterName)) _playerName = prog.CharacterName;
                     _playerLevel = prog.Level;
                     _playerXp = prog.Xp;
                     _playerLevelPct = pct;
                     _playerXpToNext = xpNext;
+                    _playerStr = prog.Str;
+                    _playerDex = prog.Dex;
+                    _playerIntel = prog.Intel;
+
+                    if (!string.IsNullOrEmpty(_playerName))
+                    {
+                        bool isNew = !_store.Characters.ContainsKey(_playerName);
+                        _store.Characters[_playerName] = new FarmCharacterProfile
+                        {
+                            Name = _playerName,
+                            Level = prog.Level,
+                            Xp = prog.Xp,
+                            LevelPct = pct,
+                            XpToNext = xpNext,
+                            Str = prog.Str,
+                            Dex = prog.Dex,
+                            Intel = prog.Intel,
+                            LastSeenUtc = DateTime.UtcNow
+                        };
+                        if (isNew || charChanged) SaveStatsLocked();
+                    }
 
                     if (_currentRun is not null && !_inHideout)
                     {
+                        if (string.IsNullOrEmpty(_currentRun.CharacterName) && !string.IsNullOrEmpty(_playerName))
+                            _currentRun.CharacterName = _playerName;
                         if (_currentRun.StartXp == 0)
                         {
                             _currentRun.StartXp = prog.Xp;
@@ -710,6 +756,7 @@ public sealed class FarmTrackerModule : ICompanionModule
 
             var run = new FarmMapRun
             {
+                CharacterName = _playerName,
                 MapCode = area,
                 MapName = FormatMapName(area),
                 Seed = seed,
@@ -918,6 +965,51 @@ public sealed class FarmTrackerModule : ICompanionModule
             }
         }
 
+        // Сводка по всем персонажам (из профилей + из забегов)
+        var allCharNames = new HashSet<string>(_store.Characters.Keys, StringComparer.OrdinalIgnoreCase);
+        foreach (var r in runs)
+            if (!string.IsNullOrWhiteSpace(r.CharacterName)) allCharNames.Add(r.CharacterName);
+        if (!string.IsNullOrWhiteSpace(_playerName)) allCharNames.Add(_playerName);
+
+        var characters = allCharNames.Select(cn =>
+        {
+            _store.Characters.TryGetValue(cn, out var prof);
+            var cr = runs.Where(r => r.CharacterName.Equals(cn, StringComparison.OrdinalIgnoreCase)).ToList();
+            double sec = cr.Sum(r => r.ActiveSeconds);
+            double hr = Math.Max(60, sec) / 3600.0;
+            double pDiv = cr.Sum(r => r.ProfitDiv);
+            long gTot = cr.Sum(r => r.GoldFound);
+            long xTot = cr.Sum(r => r.XpGained);
+            int dTot = cr.Sum(r => r.Deaths);
+            double surv = cr.Count > 0 ? Math.Round(100.0 * cr.Count(r => r.Deaths == 0) / cr.Count, 1) : 100.0;
+            return new
+            {
+                name = prof?.Name ?? cn,
+                isCurrent = cn.Equals(_playerName, StringComparison.OrdinalIgnoreCase),
+                level = prof?.Level ?? (cr.FirstOrDefault()?.EndLevel ?? 0),
+                levelPct = prof?.LevelPct ?? 0,
+                xpToNext = prof?.XpToNext ?? 0,
+                str = prof?.Str ?? 0,
+                dex = prof?.Dex ?? 0,
+                intel = prof?.Intel ?? 0,
+                runsCount = cr.Count,
+                totalTimeMin = Math.Round(sec / 60.0, 1),
+                totalProfitDiv = Math.Round(pDiv, 2),
+                divPerHour = sec >= 60 ? Math.Round(pDiv / hr, 2) : 0,
+                totalGold = gTot,
+                goldPerHour = sec >= 60 ? Math.Round(gTot / hr, 0) : 0,
+                totalXp = xTot,
+                xpPerHour = sec >= 60 ? Math.Round(xTot / hr, 0) : 0,
+                totalDeaths = dTot,
+                surviveRatePct = surv,
+                lastSeenUtc = prof?.LastSeenUtc
+            };
+        })
+        .OrderByDescending(c => c.isCurrent)
+        .ThenByDescending(c => c.runsCount)
+        .ThenByDescending(c => c.level)
+        .ToList();
+
         return new
         {
             config = _ctx.Config.GetModuleSection(Id).DeepClone(),
@@ -933,11 +1025,16 @@ public sealed class FarmTrackerModule : ICompanionModule
             player = new
             {
                 ok = _playerOk,
+                name = _playerName,
                 level = _playerLevel,
                 xp = _playerXp,
                 levelPct = _playerLevelPct,
-                xpToNext = _playerXpToNext
+                xpToNext = _playerXpToNext,
+                str = _playerStr,
+                dex = _playerDex,
+                intel = _playerIntel
             },
+            characters,
             lastPricedItem = _lastPricedItem,
             lastPricedDiv = Math.Round(_lastPricedDiv, 3),
             kpi = new
