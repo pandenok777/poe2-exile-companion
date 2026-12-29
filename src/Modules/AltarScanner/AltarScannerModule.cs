@@ -586,7 +586,10 @@ public sealed class AltarScannerModule : ICompanionModule
             if (gridEl == 0 || gridCnt == 0)
                 return (true, false, new(), "Сетка наград не найдена");
 
-            // Read all items directly from memory: slot -> +0x4E0 entity -> details path + comp[0]+0x10+0x30 RU display name
+            // Build art-path -> EconomyItem map for 100% exact Unique identification (distinguishes Bristleboar vs The Wanderer on Leather Vest!)
+            var uniqueByArt = BuildUniqueArtMap();
+
+            // Read all items directly from memory: slot -> +0x4E0 entity -> details path + Base/RenderItem/Mods components
             var items = new List<AltarOverlayItem>();
             for (int i = 0; i < Math.Min(gridCnt, 40); i++)
             {
@@ -598,49 +601,116 @@ public sealed class AltarScannerModule : ICompanionModule
                 long det = mem.ReadPtrRaw(ent + 0x08);
                 string metaPath = IsHeap(det) ? mem.ReadUtf16Raw(mem.ReadPtrRaw(det + 0x08), 110) : "";
 
+                // Resolve entity components by name (Base, RenderItem, Mods, ...)
+                var comps = IsHeap(det) ? mem.ResolveComponents(ent, det) : new Dictionary<string, long>();
+
                 string ruName = "";
-                long compsBeg = mem.ReadPtrRaw(ent + 0x10);
-                if (IsHeap(compsBeg))
+                if (comps.TryGetValue("Base", out long baseComp) && IsHeap(baseComp))
                 {
-                    long comp0 = mem.ReadPtrRaw(compsBeg);
-                    if (IsHeap(comp0))
+                    long baseInfo = mem.ReadPtrRaw(baseComp + 0x10);
+                    if (IsHeap(baseInfo))
                     {
-                        long baseInfo = mem.ReadPtrRaw(comp0 + 0x10);
-                        if (IsHeap(baseInfo))
+                        long namePtr = mem.ReadPtrRaw(baseInfo + 0x30);
+                        if (IsHeap(namePtr)) ruName = mem.ReadUtf16Raw(namePtr, 64).Trim();
+                    }
+                }
+                if (string.IsNullOrEmpty(ruName))
+                {
+                    long compsBeg = mem.ReadPtrRaw(ent + 0x10);
+                    if (IsHeap(compsBeg))
+                    {
+                        long comp0 = mem.ReadPtrRaw(compsBeg);
+                        if (IsHeap(comp0))
                         {
-                            long namePtr = mem.ReadPtrRaw(baseInfo + 0x30);
-                            if (IsHeap(namePtr)) ruName = mem.ReadUtf16Raw(namePtr, 64).Trim();
+                            long baseInfo = mem.ReadPtrRaw(comp0 + 0x10);
+                            if (IsHeap(baseInfo))
+                            {
+                                long namePtr = mem.ReadPtrRaw(baseInfo + 0x30);
+                                if (IsHeap(namePtr)) ruName = mem.ReadUtf16Raw(namePtr, 64).Trim();
+                            }
                         }
                     }
                 }
+
+                // Read RenderItem art path ("Art/2DItems/...") to identify exact Unique item vs non-unique gear
+                string artPath = "";
+                if (comps.TryGetValue("RenderItem", out long renderComp) && IsHeap(renderComp))
+                {
+                    for (int off = 0x18; off <= 0x50; off += 8)
+                    {
+                        long p = mem.ReadPtrRaw(renderComp + off);
+                        if (!IsHeap(p)) continue;
+                        var s = mem.ReadUtf16Raw(p, 128);
+                        if (s.StartsWith("Art/2DItems/", StringComparison.OrdinalIgnoreCase) ||
+                            s.StartsWith("Art\\2DItems\\", StringComparison.OrdinalIgnoreCase))
+                        {
+                            artPath = s;
+                            break;
+                        }
+                    }
+                }
+
+                string normArt = NormalizeArtPath(artPath);
+                bool isUniqueArt = normArt.Contains("/uniques/", StringComparison.OrdinalIgnoreCase);
 
                 string enName = "";
                 if (!string.IsNullOrEmpty(ruName) && _ctx.Economy.RuToEnItem.TryGetValue(ruName, out var mappedEn))
                     enName = mappedEn;
 
                 AltarOverlayItem? priced = null;
-                if (!string.IsNullOrEmpty(enName))
-                    priced = MatchByCleanName(enName);
-                if ((priced is null || priced.PriceDiv <= 0) && !string.IsNullOrEmpty(ruName))
-                {
-                    var tryRu = MatchByCleanName(ruName);
-                    if (tryRu is not null && tryRu.PriceDiv > 0) priced = tryRu;
-                }
-                if ((priced is null || priced.PriceDiv <= 0) && !string.IsNullOrEmpty(metaPath))
-                {
-                    var tryMeta = MatchByCleanName(ExtractItemNameFromPath(metaPath));
-                    if (tryMeta is not null && tryMeta.PriceDiv > 0) priced = tryMeta;
-                }
-
                 string displayLabel = !string.IsNullOrEmpty(ruName)
                     ? ruName
                     : (!string.IsNullOrEmpty(enName) ? enName : ExtractItemNameFromPath(metaPath));
+
+                // 1) Exact Unique match via RenderItem art path (100% immune to shared-base false positives!)
+                if (!string.IsNullOrEmpty(normArt) && uniqueByArt.TryGetValue(normArt, out var exactUniq))
+                {
+                    priced = FormatEconomyItem(exactUniq);
+                    var ruUniq = _ctx.Economy.EnToRuItem.TryGetValue(exactUniq.Name, out var mappedRu) ? mappedRu : exactUniq.Name;
+                    displayLabel = ruUniq;
+                }
+                else if (isUniqueArt)
+                {
+                    // Unique item whose art wasn't in our art map: only price if base has a SINGLE unique (never blindly take MAX of a multi-unique base!)
+                    var lookupBase = !string.IsNullOrEmpty(enName) ? enName : ExtractItemNameFromPath(metaPath);
+                    var uniqMatches = _ctx.Economy.Current.Items
+                        .Where(x => x.IsUnique && x.BaseType.Equals(lookupBase, StringComparison.OrdinalIgnoreCase))
+                        .ToList();
+                    if (uniqMatches.Count == 1)
+                    {
+                        priced = FormatEconomyItem(uniqMatches[0]);
+                        var ruUniq = _ctx.Economy.EnToRuItem.TryGetValue(uniqMatches[0].Name, out var mappedRu) ? mappedRu : uniqMatches[0].Name;
+                        displayLabel = ruUniq;
+                    }
+                    else
+                    {
+                        displayLabel = $"{displayLabel} (уник)";
+                    }
+                }
+                else
+                {
+                    // 2) Non-unique item (currency, omen, tablet, splinter, normal/magic/rare gear):
+                    // NEVER match IsUnique entries! (Fixes rare Leather Vest / Fine Belt inheriting unique prices!)
+                    if (!string.IsNullOrEmpty(enName))
+                        priced = MatchNonUniqueByCleanName(enName);
+                    if ((priced is null || priced.PriceDiv <= 0) && !string.IsNullOrEmpty(ruName))
+                    {
+                        var tryRu = MatchNonUniqueByCleanName(ruName);
+                        if (tryRu is not null && tryRu.PriceDiv > 0) priced = tryRu;
+                    }
+                    if ((priced is null || priced.PriceDiv <= 0) && !string.IsNullOrEmpty(metaPath))
+                    {
+                        var tryMeta = MatchNonUniqueByCleanName(ExtractItemNameFromPath(metaPath));
+                        if (tryMeta is not null && tryMeta.PriceDiv > 0) priced = tryMeta;
+                    }
+                }
+
                 if (string.IsNullOrWhiteSpace(displayLabel)) continue;
 
                 if (priced is not null && priced.PriceDiv > 0)
                     items.Add(new AltarOverlayItem(displayLabel, priced.PriceText, priced.CurrencyKey, priced.PriceDiv, priced.Tag));
                 else
-                    items.Add(new AltarOverlayItem(displayLabel, "—", "", 0, "База"));
+                    items.Add(new AltarOverlayItem(displayLabel, "—", "", 0, isUniqueArt ? "Уник" : "База"));
             }
 
             // Optional Tribute string from legacy IGS+0x5C0 pointer if available
@@ -692,25 +762,82 @@ public sealed class AltarScannerModule : ICompanionModule
         return spaced;
     }
 
-    private AltarOverlayItem? MatchByCleanName(string spacedName)
+    private static string NormalizeArtPath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return "";
+        var s = path.Trim().Replace('\\', '/');
+        if (s.StartsWith("Art/", StringComparison.OrdinalIgnoreCase)) s = s[4..];
+        if (s.EndsWith(".dds", StringComparison.OrdinalIgnoreCase)) s = s[..^4];
+        if (s.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) s = s[..^4];
+        return s.Trim('/').ToLowerInvariant();
+    }
+
+    private Dictionary<string, PriceItem> BuildUniqueArtMap()
+    {
+        var map = new Dictionary<string, PriceItem>(StringComparer.OrdinalIgnoreCase);
+        foreach (var it in _ctx.Economy.Current.Items)
+        {
+            if (!it.IsUnique || string.IsNullOrWhiteSpace(it.IconUrl)) continue;
+            var art = ExtractArtPathFromIconUrl(it.IconUrl);
+            if (string.IsNullOrEmpty(art)) continue;
+            if (!map.TryGetValue(art, out var prev) || it.PriceDivine < prev.PriceDivine)
+            {
+                // Keep exact match (if duplicate art exists across foil/normal, prefer non-inflated entry)
+                map[art] = it;
+            }
+        }
+        return map;
+    }
+
+    private static string ExtractArtPathFromIconUrl(string url)
+    {
+        try
+        {
+            const string marker = "/gen/image/";
+            int idx = url.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+            if (idx < 0) return "";
+            int start = idx + marker.Length;
+            int end = url.IndexOf('/', start);
+            if (end <= start) return "";
+            string b64 = url[start..end].Replace('-', '+').Replace('_', '/');
+            int pad = b64.Length % 4;
+            if (pad > 0) b64 += new string('=', 4 - pad);
+            var json = Encoding.UTF8.GetString(Convert.FromBase64String(b64));
+            int fIdx = json.IndexOf("\"f\":\"", StringComparison.Ordinal);
+            if (fIdx < 0) return "";
+            int fStart = fIdx + 5;
+            int fEnd = json.IndexOf('"', fStart);
+            if (fEnd <= fStart) return "";
+            var rawF = json[fStart..fEnd].Replace("\\/", "/");
+            return NormalizeArtPath(rawF);
+        }
+        catch { return ""; }
+    }
+
+    private AltarOverlayItem FormatEconomyItem(PriceItem top)
     {
         var eco = _ctx.Economy.Current;
-        // Exact match first, then best unique/base MAX price
-        var hits = eco.Items.Where(i =>
-            i.Name.Equals(spacedName, StringComparison.OrdinalIgnoreCase) ||
-            i.BaseType.Equals(spacedName, StringComparison.OrdinalIgnoreCase)).ToList();
-
-        if (hits.Count == 0)
-            return new AltarOverlayItem(spacedName, "—", "", 0, "Мелочь");
-
-        var top = hits.OrderByDescending(x => x.PriceDivine).First();
         string priceText, curKey;
         if (top.PriceDivine >= 0.95) { priceText = $"{top.PriceDivine:0.##}"; curKey = "div"; }
         else if (top.PriceChaos >= 1.0) { priceText = $"{top.PriceChaos:0.#}"; curKey = "c"; }
         else { priceText = $"{Math.Max(1, Math.Round(top.PriceDivine * Math.Max(1, eco.DivineToExalted))):0}"; curKey = "ex"; }
-
         string tag = top.PriceDivine >= 1.0 ? "Топ" : (top.PriceChaos >= 5.0 ? "Продать" : "Мелочь");
         return new AltarOverlayItem(top.Name, priceText, curKey, Math.Round(top.PriceDivine, 3), tag);
+    }
+
+    private AltarOverlayItem? MatchNonUniqueByCleanName(string spacedName)
+    {
+        var eco = _ctx.Economy.Current;
+        var hits = eco.Items.Where(i =>
+            !i.IsUnique &&
+            (i.Name.Equals(spacedName, StringComparison.OrdinalIgnoreCase) ||
+             i.BaseType.Equals(spacedName, StringComparison.OrdinalIgnoreCase))).ToList();
+
+        if (hits.Count == 0)
+            return new AltarOverlayItem(spacedName, "—", "", 0, "База");
+
+        var top = hits.OrderByDescending(x => x.PriceDivine).First();
+        return FormatEconomyItem(top);
     }
 
     private List<AltarOverlayItem> MatchItemsFromText(string ocrText, double minChaos)

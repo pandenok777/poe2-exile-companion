@@ -491,6 +491,31 @@ public sealed class GameMemory : IDisposable
         return Encoding.UTF8.GetString(raw, 0, end < 0 ? raw.Length : end);
     }
 
+    public Dictionary<string, long> ResolveComponents(long entity, long details)
+    {
+        var dict = new Dictionary<string, long>(StringComparer.Ordinal);
+        long lookup = ReadPtr(details + _o.EntityDetails_ComponentLookUpPtr);
+        if (!IsReadable(lookup)) return dict;
+        long lb = ReadPtr(entity + _o.Entity_ComponentList), le = ReadPtr(entity + _o.Entity_ComponentList + 8);
+        if (!IsReadable(lb) || le <= lb) return dict;
+        int cc = (int)((le - lb) / 8);
+        if (cc <= 0 || cc > 256) return dict;
+        long nb = ReadPtr(lookup + _o.ComponentLookUp_NamesAndIndexes), ne = ReadPtr(lookup + _o.ComponentLookUp_NamesAndIndexes + 8);
+        if (!IsReadable(nb) || ne <= nb) return dict;
+        int nc = (int)((ne - nb) / _o.ComponentNameAndIndex_Stride);
+        if (nc <= 0 || nc > 256) return dict;
+        for (int i = 0; i < nc; i++)
+        {
+            long e = nb + i * _o.ComponentNameAndIndex_Stride;
+            long np = ReadPtr(e);
+            int idx = ReadInt(e + 8);
+            if (idx < 0 || idx >= cc || !IsReadable(np)) continue;
+            var nm = ReadAnsi(np, 64);
+            if (!string.IsNullOrEmpty(nm)) dict[nm] = ReadPtr(lb + idx * 8);
+        }
+        return dict;
+    }
+
     public void Dispose()
     {
         if (Attached) CloseHandle(_handle);
@@ -677,7 +702,7 @@ public sealed class ThreatScanner
         return false;
     }
 
-    private Dictionary<string, long> ResolveComponents(long entity, long details)
+    public Dictionary<string, long> ResolveComponents(long entity, long details)
     {
         var dict = new Dictionary<string, long>(StringComparer.Ordinal);
         long lookup = _m.ReadPtr(details + _o.EntityDetails_ComponentLookUpPtr);
