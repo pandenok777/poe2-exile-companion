@@ -438,9 +438,8 @@ public sealed class AutoFilterModule : ICompanionModule
         }
         if (wb["showExceptional"]?.GetValue<bool>() ?? true)
         {
-            // Exceptional bases — ALL rarities (Normal / Magic / Rare), uncorrupted!
+            // Truly rare Exceptional bases (Q25+ or 3+ Sockets on 2H/Body) -> S tier with sound
             WriteShowBlock("Exceptional Over-Quality >= 25 (all rarities)", new[] { "Corrupted False", "Rarity Normal Magic Rare", "Quality >= 25" }, "S", true);
-            WriteShowBlock("Exceptional Over-Quality >= 21 (all rarities)", new[] { "Corrupted False", "Rarity Normal Magic Rare", "Quality >= 21" }, "A", true);
             WriteShowBlock("Exceptional 3+ Sockets (2H / Body Armours, all rarities)", new[]
             {
                 "Corrupted False",
@@ -448,16 +447,18 @@ public sealed class AutoFilterModule : ICompanionModule
                 "Sockets >= 3",
                 "Class == \"Body Armours\" \"Bows\" \"Crossbows\" \"Quarterstaves\" \"Staves\" \"Talismans\" \"Two Hand Maces\" \"Two Hand Swords\""
             }, "S", true);
-            WriteShowBlock("Exceptional 2+ Sockets (1H / Armour / Focus / Shield, all rarities)", new[]
+            // Common Exceptional (Q21-24 or 2S on 1H/Armour) -> quiet B tier without alert spam
+            WriteShowBlock("Exceptional Over-Quality >= 21 (quiet)", new[] { "Corrupted False", "Rarity Normal Magic Rare", "Quality >= 21" }, "B", false);
+            WriteShowBlock("Exceptional 2+ Sockets (1H / Armour / Focus / Shield, quiet)", new[]
             {
                 "Corrupted False",
                 "Rarity Normal Magic Rare",
                 "Sockets >= 2",
                 "Class == \"Boots\" \"Bucklers\" \"Crest Shields\" \"Daggers\" \"Foci\" \"Gloves\" \"Helmets\" \"One Hand Maces\" \"One Hand Swords\" \"Sceptres\" \"Spears\" \"Targes\" \"Tower Shields\" \"Wands\""
-            }, "A", true);
+            }, "B", false);
         }
 
-        // 5b. Level 20 Granted Skills (Staves / Wands / Sceptres — ONLY ilvl 84+!) & Level 20 Uncut Gems
+        // 5b. Level 20 Granted Skills & Level 20 Uncut Gems
         bool highlightLvl20Skills = cfg["highlightLvl20SkillGear"]?.GetValue<bool>() ?? true;
         if (highlightLvl20Skills)
         {
@@ -467,8 +468,18 @@ public sealed class AutoFilterModule : ICompanionModule
                 "GemLevel >= 20"
             }, "S+", true);
 
-            // В PoE 2 ilvl 81 даёт лишь 18 ур. умения, ilvl 82–83 — 19 ур., и только ilvl 84+ гарантирует 20 ур. умения!
-            // Показываем ВСЕ редкости (Normal/Magic/Rare), не только Tier 5!
+            // Chiming Staff (Звенящий посох) получает Печать силы 20 ур. уже на ilvl 81+ — всегда показываем дорогим (S) для всех редкостей!
+            if (IsValidBase("Chiming Staff"))
+            {
+                WriteShowBlock("Chiming Staff ilvl 81+ (Sigil of Power Lvl 20, all rarities)", new[]
+                {
+                    "Rarity Normal Magic Rare",
+                    "ItemLevel >= 81",
+                    "BaseType == \"Chiming Staff\""
+                }, "S", true);
+            }
+
+            // Остальные посохи/жезлы/скипетры — только ilvl 84+ (20 ур. умения, без спама 18–19 ур.)
             WriteShowBlock("Level 20 Granted Skill Gear (Staves / Wands / Sceptres ilvl 84+, all rarities)", new[]
             {
                 "Class == \"Staves\" \"Wands\" \"Sceptres\"",
@@ -496,48 +507,46 @@ public sealed class AutoFilterModule : ICompanionModule
             }, "S", true);
         }
 
-        // 5c. Top Endgame Crafting Bases (ilvl 82+, Normal / Magic / Rare — not only Tier 5!)
-        bool highlightTopBases = cfg["highlightTopEndgameBases"]?.GetValue<bool>() ?? true;
+        // 5c. Always-Valuable Exotic Bases (TwiceCorrupted + Breach Ring ilvl 82+)
+        WriteShowBlock("Double-Corrupted Items (TwiceCorrupted)", new[] { "TwiceCorrupted True" }, "S", true);
+        if (IsValidBase("Breach Ring"))
+        {
+            WriteShowBlock("Top Endgame Breach Ring (ilvl 82+, all rarities)", new[]
+            {
+                "Corrupted False",
+                "Rarity Normal Magic Rare",
+                "ItemLevel >= 82",
+                "BaseType == \"Breach Ring\""
+            }, "S", true);
+        }
+
+        // 5d. Optional Craft Bases ilvl 82+ (OFF by default to prevent blue/white spam on T15+ maps; quiet B tier when enabled)
+        bool highlightTopBases = cfg["highlightTopEndgameBases"]?.GetValue<bool>() ?? false;
         if (highlightTopBases)
         {
-            WriteShowBlock("Double-Corrupted Items (TwiceCorrupted)", new[] { "TwiceCorrupted True" }, "S", true);
-
-            if (IsValidBase("Breach Ring"))
-            {
-                WriteShowBlock("Top Endgame Breach Ring (ilvl 82+, all rarities)", new[]
-                {
-                    "Corrupted False",
-                    "Rarity Normal Magic Rare",
-                    "ItemLevel >= 82",
-                    "BaseType == \"Breach Ring\""
-                }, "S", true);
-            }
-
             var topJewelleryBases = new[]
             {
                 "Stellar Amulet", "Solar Amulet", "Heavy Belt", "Amethyst Ring", "Prismatic Ring", "Sapphire Ring", "Gold Ring", "Unset Ring"
             }.Where(IsValidBase).ToList();
             if (topJewelleryBases.Count > 0)
             {
-                WriteShowBlock("Top Endgame Jewellery Bases (ilvl 82+, all rarities)", new[]
+                WriteShowBlock("Endgame Jewellery Craft Bases (ilvl 82+, quiet)", new[]
                 {
                     "Corrupted False",
                     "Mirrored False",
-                    "Rarity Normal Magic Rare",
+                    "Rarity Normal",
                     "ItemLevel >= 82",
                     $"BaseType == {string.Join(" ", topJewelleryBases.Select(x => $"\"{x}\""))}"
-                }, "A", true);
+                }, "B", false);
             }
 
             var topEndgameGearBases = new[]
             {
-                // Top Weapons & Quivers
                 "Gemini Bow", "Warmonger Bow", "Obliterator Bow",
                 "Desolate Crossbow", "Siege Crossbow",
                 "Razor Quarterstaff", "Sinister Quarterstaff", "Bolting Quarterstaff",
                 "Akoyan Spear", "Flying Spear",
                 "Alpha Talisman", "Jade Talisman", "Maji Talisman", "Primed Quiver",
-                // Top T1 Armour, Focus, Shields
                 "Vile Robe", "Falconer's Jacket", "Sleek Jacket", "Slipstrike Vest", "Corsair Coat", "Soldier Cuirass", "Warlord Cuirass",
                 "Ancestral Tiara", "Cryptic Crown", "Imperial Greathelm",
                 "Sekhema Sandals", "Drakeskin Boots", "Tasalian Greaves",
@@ -547,20 +556,20 @@ public sealed class AutoFilterModule : ICompanionModule
 
             if (topEndgameGearBases.Count > 0)
             {
-                WriteShowBlock("Top Endgame T1 Crafting Bases (ilvl 82+, Normal/Magic/Rare)", new[]
+                WriteShowBlock("Endgame T1 Normal Craft Bases (ilvl 82+, quiet)", new[]
                 {
                     "Corrupted False",
                     "Mirrored False",
-                    "Rarity Normal Magic Rare",
+                    "Rarity Normal",
                     "ItemLevel >= 82",
                     $"BaseType == {string.Join(" ", topEndgameGearBases.Select(x => $"\"{x}\""))}"
-                }, "A", true);
+                }, "B", false);
             }
 
             var topFlasks = new[] { "Ultimate Life Flask", "Ultimate Mana Flask" }.Where(IsValidBase).ToList();
             if (topFlasks.Count > 0)
             {
-                WriteShowBlock("Top Endgame Quality Flasks (ilvl 83+, Q15+)", new[]
+                WriteShowBlock("Top Endgame Quality Flasks (ilvl 83+, Q15+, quiet)", new[]
                 {
                     "Corrupted False",
                     "Mirrored False",
@@ -568,10 +577,10 @@ public sealed class AutoFilterModule : ICompanionModule
                     "ItemLevel >= 83",
                     "Quality >= 15",
                     $"BaseType == {string.Join(" ", topFlasks.Select(x => $"\"{x}\""))}"
-                }, "A", true);
+                }, "B", false);
             }
 
-            WriteShowBlock("Top Quality Charms (ilvl 82+, Q18+)", new[]
+            WriteShowBlock("Top Quality Charms (ilvl 82+, Q18+, quiet)", new[]
             {
                 "Corrupted False",
                 "Mirrored False",
@@ -579,21 +588,7 @@ public sealed class AutoFilterModule : ICompanionModule
                 "Class == \"Charms\"",
                 "ItemLevel >= 82",
                 "Quality >= 18"
-            }, "A", true);
-
-            var topCharms = new[] { "Amethyst Charm", "Golden Charm", "Stone Charm", "Thawing Charm", "Silver Charm" }.Where(IsValidBase).ToList();
-            if (topCharms.Count > 0)
-            {
-                WriteShowBlock("Top Endgame Charms (ilvl 83+)", new[]
-                {
-                    "Corrupted False",
-                    "Mirrored False",
-                    "Rarity Normal Magic",
-                    "Class == \"Charms\"",
-                    "ItemLevel >= 83",
-                    $"BaseType == {string.Join(" ", topCharms.Select(x => $"\"{x}\""))}"
-                }, "B", false);
-            }
+            }, "B", false);
         }
 
         var wl = wb["customCraftWhitelist"]?.AsArray().Select(x => x?.GetValue<string>() ?? "").Where(IsValidBase).ToList() ?? new();
