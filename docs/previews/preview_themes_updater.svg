@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="320" viewBox="0 0 960 320">
+  <defs>
+    <linearGradient id="bgU" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0E1117"/><stop offset="100%" stop-color="#151A23"/>
+    </linearGradient>
+  </defs>
+  <rect width="960" height="320" rx="14" fill="url(#bgU)" stroke="#2A3140" stroke-width="1.5"/>
+
+  <text x="28" y="42" fill="#EAE4D7" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700">16 независимых тем оформления и Автообновление в 1 клик</text>
+  <text x="28" y="64" fill="#8B94A5" font-family="Segoe UI, Arial, sans-serif" font-size="12.5">Отдельные темы для Главного окна, Поп-апа Прайс-чекера и HUD · Все настройки, звуки и статистика сохраняются</text>
+
+  <!-- Theme swatches -->
+  <g transform="translate(28,84)">
+    <rect width="142" height="86" rx="8" fill="#181715" stroke="#D4A853" stroke-width="1.8"/>
+    <rect x="12" y="14" width="38" height="10" rx="3" fill="#D4A853"/>
+    <text x="12" y="48" fill="#EAE4D7" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="700">Obsidian Brass</text>
+    <text x="12" y="68" fill="#968C7B" font-family="Segoe UI, Arial, sans-serif" font-size="10.5">Латунь и обсидиан</text>
+
+    <rect x="152" width="142" height="86" rx="8" fill="#141923" stroke="#38BDF8" stroke-width="1.8"/>
+    <rect x="164" y="14" width="38" height="10" rx="3" fill="#38BDF8"/>
+    <text x="164" y="48" fill="#E2E8F0" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="700">Frost Glass</text>
+    <text x="164" y="68" fill="#94A3B8" font-family="Segoe UI, Arial, sans-serif" font-size="10.5">Ледяное стекло</text>
+
+    <rect x="304" width="142" height="86" rx="8" fill="#1F1215" stroke="#EF4444" stroke-width="1.8"/>
+    <rect x="316" y="14" width="38" height="10" rx="3" fill="#EF4444"/>
+    <text x="316" y="48" fill="#FEE2E2" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="700">Crimson Atlas</text>
+    <text x="316" y="68" fill="#FCA5A5" font-family="Segoe UI, Arial, sans-serif" font-size="10.5">Багровый Атлас</text>
+
+    <rect x="456" width="142" height="86" rx="8" fill="#101D18" stroke="#34D399" stroke-width="1.8"/>
+    <rect x="468" y="14" width="38" height="10" rx="3" fill="#34D399"/>
+    <text x="468" y="48" fill="#D1FAE5" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="700">Emerald Ritual</text>
+    <text x="468" y="68" fill="#6EE7B7" font-family="Segoe UI, Arial, sans-serif" font-size="10.5">Изумрудный Ритуал</text>
+
+    <rect x="608" width="142" height="86" rx="8" fill="#1B1326" stroke="#C084FC" stroke-width="1.8"/>
+    <rect x="620" y="14" width="38" height="10" rx="3" fill="#C084FC"/>
+    <text x="620" y="48" fill="#F3E8FF" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="700">Violet Delirium</text>
+    <text x="620" y="68" fill="#D8B4FE" font-family="Segoe UI, Arial, sans-serif" font-size="10.5">Туман Делириума</text>
+
+    <rect x="760" width="144" height="86" rx="8" fill="#111322" stroke="#F472B6" stroke-width="1.8"/>
+    <rect x="772" y="14" width="38" height="10" rx="3" fill="#22D3EE"/>
+    <text x="772" y="48" fill="#F8FAFC" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="700">Neon Synth</text>
+    <text x="772" y="68" fill="#F472B6" font-family="Segoe UI, Arial, sans-serif" font-size="10.5">Киберпанк Неон</text>
+  </g>
+
+  <!-- Updater Banner -->
+  <g transform="translate(28,192)">
+    <rect width="904" height="96" rx="10" fill="#161E29" stroke="#34D399" stroke-width="1.2"/>
+    <text x="20" y="34" fill="#34D399" font-family="Segoe UI, Arial, sans-serif" font-size="15" font-weight="700">🔄 Автообновление через GitHub Releases (v2.16.1)</text>
+    <text x="20" y="58" fill="#CBD5E1" font-family="Segoe UI, Arial, sans-serif" font-size="12.5">Скачивает компактный update.zip (~2 МБ), сохраняет user_config.json, статистику фарма, прогресс кампании и 305 звуков .mp3.</text>
+    <text x="20" y="78" fill="#9CA3AF" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">Простой и Расширенный режимы UI · Гибкие хоткеи · Модульная архитектура ICompanionModule</text>
+  </g>
+</svg>

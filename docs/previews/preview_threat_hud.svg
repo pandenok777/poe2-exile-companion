@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="370" viewBox="0 0 960 370">
+  <defs>
+    <linearGradient id="bgT" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0E1117"/><stop offset="100%" stop-color="#151A23"/>
+    </linearGradient>
+  </defs>
+  <rect width="960" height="370" rx="14" fill="url(#bgT)" stroke="#2A3140" stroke-width="1.5"/>
+
+  <text x="28" y="42" fill="#EAE4D7" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700">Умный Помощник (Авто-фласки · Сканер угроз · HUD)</text>
+  <text x="28" y="64" fill="#8B94A5" font-family="Segoe UI, Arial, sans-serif" font-size="12.5">Живой мониторинг HP / Маны / угроз вокруг персонажа + адаптивный HUD-оверлей</text>
+
+  <!-- Left: Settings Card -->
+  <g transform="translate(28,84)">
+    <rect width="470" height="256" rx="10" fill="#161B24" stroke="#2A3140"/>
+    <text x="16" y="28" fill="#D4A853" font-family="Segoe UI, Arial, sans-serif" font-size="13.5" font-weight="700">Правила авто-нажатий (Хоткей: Ctrl+Q)</text>
+
+    <rect x="16" y="44" width="438" height="54" rx="6" fill="#21181C" stroke="#F87171" stroke-opacity="0.45"/>
+    <text x="28" y="66" fill="#FCA5A5" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700">☑ Авто-фласка Здоровья (HP &lt; 88%)</text>
+    <text x="28" y="86" fill="#CBD5E1" font-family="Consolas, monospace" font-size="11.5">Клавиша: [1] · Задержка: 150 мс · Только в бою</text>
+
+    <rect x="16" y="108" width="438" height="54" rx="6" fill="#161E2B" stroke="#38BDF8" stroke-opacity="0.45"/>
+    <text x="28" y="130" fill="#93C5FD" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700">☑ Авто-фласка Маны (MP &lt; 55%)</text>
+    <text x="28" y="150" fill="#CBD5E1" font-family="Consolas, monospace" font-size="11.5">Клавиша: [2] · Задержка: 150 мс · Учёт резерва</text>
+
+    <rect x="16" y="172" width="438" height="68" rx="6" fill="#221F16" stroke="#D4A853" stroke-opacity="0.45"/>
+    <text x="28" y="194" fill="#FFE8A3" font-family="Segoe UI, Arial, sans-serif" font-size="12.5" font-weight="700">☑ Сканер угроз рядом (Радиус: 3.5 м)</text>
+    <text x="28" y="214" fill="#CBD5E1" font-family="Consolas, monospace" font-size="11.5">Умение: [W] · Авто-пауза при открытии Прайс-чекера</text>
+    <text x="28" y="230" fill="#9CA3AF" font-family="Segoe UI, Arial, sans-serif" font-size="11">Игнорирует союзников, миньонов, тотемы и NPC</text>
+  </g>
+
+  <!-- Right: HUD Overlay Preview -->
+  <g transform="translate(518,84)">
+    <rect width="414" height="256" rx="10" fill="#0B0D12" stroke="#D4A853" stroke-width="1.2"/>
+    <text x="16" y="28" fill="#9CA3AF" font-family="Segoe UI, Arial, sans-serif" font-size="11.5">Компактный HUD-оверлей поверх игры (авто-скрытие при Alt+Tab):</text>
+
+    <rect x="28" y="54" width="358" height="118" rx="8" fill="#131720" stroke="#D4A853" stroke-width="1.5"/>
+    <circle cx="48" cy="76" r="5" fill="#34D399"/>
+    <text x="62" y="80" fill="#D4A853" font-family="Consolas, monospace" font-size="13" font-weight="700">EXILE HUD · АКТИВЕН (PID 24676)</text>
+
+    <text x="42" y="108" fill="#FCA5A5" font-family="Consolas, monospace" font-size="12.5" font-weight="700">HP  94%</text>
+    <rect x="112" y="97" width="256" height="12" rx="4" fill="#2A191D"/>
+    <rect x="112" y="97" width="240" height="12" rx="4" fill="#EF4444"/>
+
+    <text x="42" y="134" fill="#93C5FD" font-family="Consolas, monospace" font-size="12.5" font-weight="700">MP  81%</text>
+    <rect x="112" y="123" width="256" height="12" rx="4" fill="#162235"/>
+    <rect x="112" y="123" width="208" height="12" rx="4" fill="#3B82F6"/>
+
+    <text x="42" y="158" fill="#34D399" font-family="Consolas, monospace" font-size="11.5">Угроз рядом: 0 · Пауза Trade: ВКЛ</text>
+
+    <text x="28" y="206" fill="#CBD5E1" font-family="Segoe UI, Arial, sans-serif" font-size="12">• Сам подстраивается под разрешение монитора</text>
+    <text x="28" y="228" fill="#CBD5E1" font-family="Segoe UI, Arial, sans-serif" font-size="12">• Свободно перетаскивается мышкой + 16 тем HUD</text>
+  </g>
+</svg>
