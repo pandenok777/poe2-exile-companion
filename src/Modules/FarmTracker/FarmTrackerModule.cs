@@ -1,8 +1,11 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using ExileCompanion.Core;
 using ExileCompanion.Core.Modules;
+using ExileCompanion.Economy;
+using ExileCompanion.Modules.Threat;
 
 namespace ExileCompanion.Modules.FarmTracker;
 
@@ -61,6 +64,10 @@ public sealed class FarmTrackerModule : ICompanionModule
     private string _trackedLogPath = "";
     private string _lastPricedItem = "";
     private double _lastPricedDiv;
+    private readonly HashSet<uint> _seenDropIds = new();
+    private uint _lastAreaHash;
+    private string _autoLootStatus = "Ожидание карты...";
+    private int _autoLootCountCurrentMap;
     private System.Threading.Timer? _pollTimer;
     private readonly object _lock = new();
 
@@ -74,6 +81,8 @@ public sealed class FarmTrackerModule : ICompanionModule
         if (cfg["enabled"] is null)
         {
             cfg["enabled"] = true;
+            cfg["autoLootMemory"] = true;
+            cfg["minChaosToTrack"] = 0.5;
             cfg["defaultCostChaos"] = 10.0;
             cfg["defaultTablets"] = new JsonArray();
             _ctx.Config.Save();
@@ -209,9 +218,46 @@ public sealed class FarmTrackerModule : ICompanionModule
             {
                 _store = new FarmStatsStore();
                 _currentRun = null;
+                _seenDropIds.Clear();
+                _autoLootCountCurrentMap = 0;
                 SaveStatsLocked();
             }
             return Task.FromResult<object?>(new { ok = true, message = "Статистика фарма полностью сброшена." });
+        });
+
+        ipc.Register("farm.probeWorldLoot", (_, _) =>
+        {
+            if (!_ctx.IsAdmin)
+                return Task.FromResult<object?>(new { ok = false, message = "Для авто-сканирования выпавшего лута из памяти нужны права Администратора." });
+            try
+            {
+                var offsets = Offsets.Load(_ctx.Config.OffsetsPath);
+                using var mem = new GameMemory(offsets);
+                mem.Attach();
+                if (!mem.Attached)
+                    return Task.FromResult<object?>(new { ok = false, message = "PoE 2 не запущена или не подключена." });
+                var scanner = new ThreatScanner(offsets, mem);
+                var (ok, hash, lvl, items, note) = scanner.ScanWorldItems();
+                if (!ok)
+                    return Task.FromResult<object?>(new { ok = false, message = $"Ошибка чтения памяти: {note}" });
+
+                var artMap = BuildUniqueArtMap();
+                var sample = items.Take(8).Select(w =>
+                {
+                    var (name, chaos, _) = PriceWorldDrop(w, artMap);
+                    return $"{name}{(w.StackSize > 1 ? $" ×{w.StackSize}" : "")} ({chaos:0.##} c)";
+                }).ToList();
+                return Task.FromResult<object?>(new
+                {
+                    ok = true,
+                    count = items.Count,
+                    message = $"Память ОК (зона ур.{lvl}, hash={hash}): {note}" + (sample.Count > 0 ? $" · Примеры: {string.Join(", ", sample)}" : " · На земле пока нет предметов.")
+                });
+            }
+            catch (Exception ex)
+            {
+                return Task.FromResult<object?>(new { ok = false, message = $"Ошибка калибровки: {ex.Message}" });
+            }
         });
     }
 
@@ -289,13 +335,193 @@ public sealed class FarmTrackerModule : ICompanionModule
             }
             _logOffset = fs.Position;
 
-            if (lines.Count == 0) return;
-            lock (_lock)
+            if (lines.Count > 0)
             {
-                foreach (var line in lines) ProcessLogLineLocked(line);
+                lock (_lock)
+                {
+                    foreach (var line in lines) ProcessLogLineLocked(line);
+                }
             }
         }
         catch { }
+
+        PollWorldLootSafe();
+    }
+
+    private void PollWorldLootSafe()
+    {
+        var cfg = _ctx.Config.GetModuleSection(Id);
+        bool autoLoot = cfg["autoLootMemory"]?.GetValue<bool>() ?? true;
+        if (!autoLoot)
+        {
+            _autoLootStatus = "Авто-лут выключен";
+            return;
+        }
+        if (!_ctx.IsAdmin)
+        {
+            _autoLootStatus = "Нужны права Администратора для чтения лута из памяти";
+            return;
+        }
+
+        lock (_lock)
+        {
+            if (_inHideout || _currentRun is null)
+            {
+                _autoLootStatus = _inHideout ? "В убежище (пауза)" : "Ожидание входа на карту...";
+                return;
+            }
+        }
+
+        try
+        {
+            var offsets = Offsets.Load(_ctx.Config.OffsetsPath);
+            using var mem = new GameMemory(offsets);
+            mem.Attach();
+            if (!mem.Attached)
+            {
+                _autoLootStatus = "PoE 2 не подключена";
+                return;
+            }
+            var scanner = new ThreatScanner(offsets, mem);
+            var (ok, areaHash, _, drops, note) = scanner.ScanWorldItems();
+            if (!ok)
+            {
+                _autoLootStatus = $"Память: {note}";
+                return;
+            }
+
+            double minChaos = cfg["minChaosToTrack"]?.GetValue<double>() ?? 0.5;
+            var artMap = BuildUniqueArtMap();
+
+            lock (_lock)
+            {
+                if (_currentRun is null) return;
+                if (areaHash != 0 && areaHash != _lastAreaHash)
+                {
+                    _lastAreaHash = areaHash;
+                    _seenDropIds.Clear();
+                    _autoLootCountCurrentMap = 0;
+                }
+
+                int addedNow = 0;
+                foreach (var w in drops)
+                {
+                    // Строгая дедупликация по уникальному EntityId: неподнятый предмет никогда не засчитается дважды!
+                    if (!_seenDropIds.Add(w.EntityId)) continue;
+
+                    var (name, chaosVal, divVal) = PriceWorldDrop(w, artMap);
+                    if (chaosVal < minChaos || divVal <= 0) continue;
+
+                    _currentRun.RevenueDiv = Math.Round(_currentRun.RevenueDiv + divVal, 4);
+                    var qty = w.StackSize > 1 ? $" ×{w.StackSize}" : "";
+                    var priceTag = divVal >= 0.9 ? $"{divVal:0.##} div" : $"{chaosVal:0.#} c";
+                    _currentRun.LootNotes.Add($"[авто] {name}{qty} (+{priceTag})");
+                    if (_currentRun.LootNotes.Count > 60) _currentRun.LootNotes.RemoveAt(0);
+                    _autoLootCountCurrentMap++;
+                    addedNow++;
+                }
+
+                if (addedNow > 0) SaveStatsLocked();
+                _autoLootStatus = $"Авто-лут ВКЛ · Учтено на карте: {_autoLootCountCurrentMap} поз. (без дублей)";
+            }
+        }
+        catch (Exception ex)
+        {
+            _autoLootStatus = $"Ошибка авто-лута: {ex.Message}";
+        }
+    }
+
+    private (string Name, double Chaos, double Div) PriceWorldDrop(WorldDropItem w, Dictionary<string, PriceItem> uniqueByArt)
+    {
+        var eco = _ctx.Economy.Current;
+        string normArt = NormalizeArtPath(w.ArtPath);
+        bool isUniqueArt = normArt.Contains("/uniques/", StringComparison.OrdinalIgnoreCase);
+
+        if (!string.IsNullOrEmpty(normArt) && uniqueByArt.TryGetValue(normArt, out var exactUniq))
+        {
+            var ruName = _ctx.Economy.EnToRuItem.TryGetValue(exactUniq.Name, out var rn) ? rn : exactUniq.Name;
+            return (ruName, exactUniq.PriceChaos * w.StackSize, exactUniq.PriceDivine * w.StackSize);
+        }
+
+        if (isUniqueArt)
+            return (string.IsNullOrEmpty(w.RuBaseName) ? "Уник" : w.RuBaseName, 0, 0);
+
+        string enName = "";
+        if (!string.IsNullOrEmpty(w.RuBaseName) && _ctx.Economy.RuToEnItem.TryGetValue(w.RuBaseName, out var mapped))
+            enName = mapped;
+
+        string lookup = !string.IsNullOrEmpty(enName) ? enName : ExtractBaseFromMeta(w.MetaPath);
+        if (string.IsNullOrWhiteSpace(lookup))
+            return (w.RuBaseName, 0, 0);
+
+        // Игнорируем золото (не торговая валюта) и не-уникальную обычную экипировку
+        if (lookup.Equals("Gold", StringComparison.OrdinalIgnoreCase))
+            return ("Gold", 0, 0);
+
+        var hit = eco.Items.FirstOrDefault(i =>
+            !i.IsUnique &&
+            (i.Name.Equals(lookup, StringComparison.OrdinalIgnoreCase) ||
+             i.BaseType.Equals(lookup, StringComparison.OrdinalIgnoreCase)));
+
+        if (hit is null)
+            return (string.IsNullOrEmpty(w.RuBaseName) ? lookup : w.RuBaseName, 0, 0);
+
+        var label = string.IsNullOrEmpty(w.RuBaseName) ? hit.Name : w.RuBaseName;
+        return (label, hit.PriceChaos * w.StackSize, hit.PriceDivine * w.StackSize);
+    }
+
+    private Dictionary<string, PriceItem> BuildUniqueArtMap()
+    {
+        var map = new Dictionary<string, PriceItem>(StringComparer.OrdinalIgnoreCase);
+        foreach (var it in _ctx.Economy.Current.Items)
+        {
+            if (!it.IsUnique || string.IsNullOrWhiteSpace(it.IconUrl)) continue;
+            var art = ExtractArtPathFromIconUrl(it.IconUrl);
+            if (string.IsNullOrEmpty(art)) continue;
+            if (!map.TryGetValue(art, out var prev) || it.PriceDivine < prev.PriceDivine)
+                map[art] = it;
+        }
+        return map;
+    }
+
+    private static string NormalizeArtPath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return "";
+        var s = path.Trim().Replace('\\', '/');
+        if (s.StartsWith("Art/", StringComparison.OrdinalIgnoreCase)) s = s[4..];
+        if (s.EndsWith(".dds", StringComparison.OrdinalIgnoreCase)) s = s[..^4];
+        if (s.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) s = s[..^4];
+        return s.Trim('/').ToLowerInvariant();
+    }
+
+    private static string ExtractArtPathFromIconUrl(string url)
+    {
+        try
+        {
+            const string marker = "/gen/image/";
+            int idx = url.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+            if (idx < 0) return "";
+            int start = idx + marker.Length;
+            int end = url.IndexOf('/', start);
+            if (end <= start) return "";
+            string b64 = url[start..end].Replace('-', '+').Replace('_', '/');
+            int pad = b64.Length % 4;
+            if (pad > 0) b64 += new string('=', 4 - pad);
+            var json = Encoding.UTF8.GetString(Convert.FromBase64String(b64));
+            int fIdx = json.IndexOf("\"f\":\"", StringComparison.Ordinal);
+            if (fIdx < 0) return "";
+            int fStart = fIdx + 5;
+            int fEnd = json.IndexOf('"', fStart);
+            if (fEnd <= fStart) return "";
+            return NormalizeArtPath(json[fStart..fEnd].Replace("\\/", "/"));
+        }
+        catch { return ""; }
+    }
+
+    private static string ExtractBaseFromMeta(string metaPath)
+    {
+        var file = metaPath.Replace('\\', '/').Split('/').LastOrDefault() ?? "";
+        return Regex.Replace(file, @"(?<!^)([A-Z])", " $1").Trim();
     }
 
     private void ProcessLogLineLocked(string line)
@@ -361,6 +587,8 @@ public sealed class FarmTrackerModule : ICompanionModule
 
             // Закрываем предыдущую карту и начинаем новую
             if (_currentRun is not null) FinalizeCurrentRunLocked();
+            _seenDropIds.Clear();
+            _autoLootCountCurrentMap = 0;
 
             var cfg = _ctx.Config.GetModuleSection(Id);
             double defaultCostChaos = cfg["defaultCostChaos"]?.GetValue<double>() ?? 10.0;
@@ -542,6 +770,10 @@ public sealed class FarmTrackerModule : ICompanionModule
         {
             config = _ctx.Config.GetModuleSection(Id).DeepClone(),
             enabled = IsTrackingEnabled(),
+            isAdmin = _ctx.IsAdmin,
+            autoLootStatus = _autoLootStatus,
+            autoLootCountCurrentMap = _autoLootCountCurrentMap,
+            divToChaos = Math.Round(_ctx.Economy.Current.DivineToChaos, 1),
             allActivities = AllActivities,
             inHideout = _inHideout,
             currentRun = _currentRun,
@@ -553,9 +785,11 @@ public sealed class FarmTrackerModule : ICompanionModule
                 avgMin = Math.Round(avgSec / 60.0, 1),
                 hideoutPct,
                 totalProfitDiv = Math.Round(totalProfit, 2),
+                totalProfitChaos = Math.Round(totalProfit * Math.Max(1.0, _ctx.Economy.Current.DivineToChaos), 0),
                 totalRevenueDiv = Math.Round(totalRevenue, 2),
                 totalCostDiv = Math.Round(totalCost, 2),
                 divPerHour = Math.Round(divPerHour, 2),
+                chaosPerHour = Math.Round(divPerHour * Math.Max(1.0, _ctx.Economy.Current.DivineToChaos), 0),
                 totalDeaths
             },
             byActivity,

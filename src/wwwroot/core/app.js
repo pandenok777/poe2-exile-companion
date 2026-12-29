@@ -1358,11 +1358,13 @@
       <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:12px">
         <div class="card card-gold" style="padding:10px 12px">
           <div class="screen-sub">Темп профита</div>
-          <div class="mono" style="font-size:20px;font-weight:700;color:var(--accent)">${kpi.divPerHour ?? 0} div/ч</div>
+          <div class="mono" style="font-size:19px;font-weight:700;color:var(--accent)">${kpi.divPerHour ?? 0} div/ч</div>
+          <div class="screen-sub mono">≈ ${kpi.chaosPerHour ?? 0} c/ч</div>
         </div>
         <div class="card" style="padding:10px 12px">
           <div class="screen-sub">Чистый профит</div>
-          <div class="mono" style="font-size:20px;font-weight:700;color:${(kpi.totalProfitDiv || 0) >= 0 ? '#34D399' : '#F87171'}">${kpi.totalProfitDiv ?? 0} div</div>
+          <div class="mono" style="font-size:19px;font-weight:700;color:${(kpi.totalProfitDiv || 0) >= 0 ? '#34D399' : '#F87171'}">${kpi.totalProfitDiv ?? 0} div</div>
+          <div class="screen-sub mono">≈ ${kpi.totalProfitChaos ?? 0} c</div>
         </div>
         <div class="card" style="padding:10px 12px">
           <div class="screen-sub">Карт пройдено</div>
@@ -1375,6 +1377,20 @@
         <div class="card" style="padding:10px 12px">
           <div class="screen-sub">В убежище / Смерти</div>
           <div class="mono" style="font-size:18px;font-weight:700;color:${(kpi.hideoutPct || 0) > 25 ? '#FBBF24' : 'var(--text)'}">${kpi.hideoutPct ?? 0}% · ☠${kpi.totalDeaths ?? 0}</div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:12px;padding:10px 14px">
+        <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
+          <div class="row" style="gap:10px;flex-wrap:wrap">
+            <label style="cursor:pointer;font-size:12.5px"><input type="checkbox" id="ft-autoloot" ${c.autoLootMemory !== false ? 'checked' : ''}/> <b>Авто-учёт выпавшего лута из памяти PoE 2</b> (по EntityId, без дублей)</label>
+            <span class="status-pill"><span class="dot ${d.isAdmin ? 'ok' : 'warn'}"></span>${d.autoLootStatus || '—'}</span>
+          </div>
+          <div class="row" style="gap:8px;align-items:center">
+            <span class="screen-sub">Считать дроп от (c):</span>
+            <input class="input mono" id="ft-min-c" type="number" step="0.1" style="width:60px" value="${c.minChaosToTrack ?? 0.5}"/>
+            <button class="btn" id="ft-probe" style="padding:3px 9px;font-size:11.5px" title="Проверить чтение WorldItem на текущей карте">Проверить память дропа</button>
+          </div>
         </div>
       </div>
 
@@ -1478,6 +1494,15 @@
     document.getElementById('ft-enabled').onchange = async (e) => {
       await ipc.call('farm.saveConfig', { enabled: e.target.checked });
       renderFarmTracker(host);
+    };
+    document.getElementById('ft-autoloot').onchange = async (e) => {
+      await ipc.call('farm.saveConfig', { autoLootMemory: e.target.checked });
+      renderFarmTracker(host);
+    };
+    document.getElementById('ft-min-c').onchange = (e) => ipc.call('farm.saveConfig', { minChaosToTrack: +e.target.value || 0.5 });
+    document.getElementById('ft-probe').onclick = async () => {
+      const r = await ipc.call('farm.probeWorldLoot');
+      toast(r.message);
     };
     document.getElementById('ft-def-cost').onchange = (e) => ipc.call('farm.saveConfig', { defaultCostChaos: +e.target.value || 0 });
     document.getElementById('ft-refresh').onclick = () => renderFarmTracker(host);

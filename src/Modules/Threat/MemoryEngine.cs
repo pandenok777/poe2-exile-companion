@@ -547,10 +547,13 @@ public sealed class ThreatScanResult
     public List<string> ThreatSamples { get; } = new();
 }
 
+public sealed record WorldDropItem(uint EntityId, string MetaPath, string RuBaseName, string ArtPath, int StackSize);
+
 public sealed class ThreatScanner
 {
     private readonly Offsets _o;
     private readonly GameMemory _m;
+    private int _cachedWorldItemEntOffset = -1;
     private static readonly string[] IgnoredPathTokens =
     {
         "Daemon", "Totem", "Trap", "Mine", "Pet", "NPC", "Doodad",
@@ -632,6 +635,122 @@ public sealed class ThreatScanner
         foreach (var ent in entityPtrs) CheckThreat(ent, r, mobIds, playerX, playerY, radiusGrid);
         r.Ok = true;
         return r;
+    }
+
+    public (bool Ok, uint AreaHash, int AreaLevel, List<WorldDropItem> Items, string Note) ScanWorldItems()
+    {
+        var list = new List<WorldDropItem>();
+        long area = GetAreaInstance(out var err);
+        if (area == 0) return (false, 0, 0, list, err ?? "no area");
+
+        uint areaHash = unchecked((uint)_m.ReadInt(area + _o.AreaInstance_AreaHash));
+        int areaLevel = _m.ReadInt(area + _o.AreaInstance_AreaLevel);
+        long headNode = _m.ReadPtr(area + _o.AreaInstance_Entities + _o.StdMap_Head);
+        if (!_m.IsReadable(headNode)) return (false, areaHash, areaLevel, list, "AwakeEntities head unreadable");
+        long rootNode = _m.ReadPtr(headNode + _o.StdMapNode_Parent);
+
+        var entityPtrs = new List<long>();
+        CollectNodes(rootNode, entityPtrs, new HashSet<long>(), new HashSet<long>(), 0);
+
+        int worldItemEntities = 0;
+        foreach (var ent in entityPtrs)
+        {
+            try
+            {
+                if ((_m.ReadByte(ent + _o.Entity_IsValid) & 0x01) != 0) continue;
+                long details = _m.ReadPtr(ent + _o.Entity_EntityDetailsPtr);
+                if (!_m.IsReadable(details)) continue;
+                string path = _m.ReadWideString(details + _o.EntityDetails_Name);
+                if (!path.Contains("WorldItem", StringComparison.OrdinalIgnoreCase)) continue;
+                worldItemEntities++;
+
+                uint entityId = unchecked((uint)_m.ReadInt(ent + _o.Entity_Id));
+                if (entityId == 0) continue;
+
+                var comps = ResolveComponents(ent, details);
+                if (!comps.TryGetValue("WorldItem", out long wiComp) || !_m.IsReadable(wiComp)) continue;
+
+                long itemEnt = 0;
+                string itemMeta = "";
+                if (_cachedWorldItemEntOffset >= 0)
+                {
+                    long cand = _m.ReadPtr(wiComp + _cachedWorldItemEntOffset);
+                    if (TryReadItemMeta(cand, out itemMeta)) itemEnt = cand;
+                }
+                if (itemEnt == 0)
+                {
+                    for (int off = 0x18; off <= 0x60; off += 8)
+                    {
+                        long cand = _m.ReadPtr(wiComp + off);
+                        if (TryReadItemMeta(cand, out itemMeta))
+                        {
+                            itemEnt = cand;
+                            _cachedWorldItemEntOffset = off;
+                            break;
+                        }
+                    }
+                }
+                if (itemEnt == 0) continue;
+
+                long itemDet = _m.ReadPtr(itemEnt + _o.Entity_EntityDetailsPtr);
+                var itemComps = _m.IsReadable(itemDet) ? ResolveComponents(itemEnt, itemDet) : new Dictionary<string, long>();
+
+                string ruName = "";
+                if (itemComps.TryGetValue("Base", out long baseComp) && _m.IsReadable(baseComp))
+                {
+                    long baseInfo = _m.ReadPtr(baseComp + 0x10);
+                    if (_m.IsReadable(baseInfo))
+                    {
+                        long namePtr = _m.ReadPtr(baseInfo + 0x30);
+                        if (_m.IsReadable(namePtr)) ruName = _m.ReadUtf16Raw(namePtr, 64).Trim();
+                    }
+                }
+
+                string artPath = "";
+                if (itemComps.TryGetValue("RenderItem", out long renderComp) && _m.IsReadable(renderComp))
+                {
+                    for (int off = 0x18; off <= 0x50; off += 8)
+                    {
+                        long p = _m.ReadPtr(renderComp + off);
+                        if (!_m.IsReadable(p)) continue;
+                        var s = _m.ReadUtf16Raw(p, 128);
+                        if (s.StartsWith("Art/2DItems/", StringComparison.OrdinalIgnoreCase) ||
+                            s.StartsWith("Art\\2DItems\\", StringComparison.OrdinalIgnoreCase))
+                        {
+                            artPath = s;
+                            break;
+                        }
+                    }
+                }
+
+                int stackSize = 1;
+                if (itemComps.TryGetValue("Stack", out long stackComp) && _m.IsReadable(stackComp))
+                {
+                    int sz = _m.ReadInt(stackComp + 0x18);
+                    if (sz >= 1 && sz <= 50000) stackSize = sz;
+                }
+
+                list.Add(new WorldDropItem(entityId, itemMeta, ruName, artPath, stackSize));
+            }
+            catch { }
+        }
+
+        return (true, areaHash, areaLevel, list, $"WorldItems: {worldItemEntities}, распознано: {list.Count}");
+    }
+
+    private bool TryReadItemMeta(long ent, out string meta)
+    {
+        meta = "";
+        if (!_m.IsReadable(ent)) return false;
+        long det = _m.ReadPtr(ent + _o.Entity_EntityDetailsPtr);
+        if (!_m.IsReadable(det)) return false;
+        var p = _m.ReadWideString(det + _o.EntityDetails_Name);
+        if (p.StartsWith("Metadata/Items/", StringComparison.OrdinalIgnoreCase))
+        {
+            meta = p;
+            return true;
+        }
+        return false;
     }
 
     private void CollectNodes(long node, List<long> outList, HashSet<long> seen, HashSet<long> visited, int depth)
