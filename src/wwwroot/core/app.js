@@ -1388,7 +1388,7 @@
           </div>
           <div class="row" style="gap:8px;align-items:center">
             <span class="screen-sub">Считать дроп от (c):</span>
-            <input class="input mono" id="ft-min-c" type="number" step="0.1" style="width:60px" value="${c.minChaosToTrack ?? 0.5}"/>
+            <input class="input mono" id="ft-min-c" type="number" step="0.05" style="width:64px" value="${c.minChaosToTrack ?? 0.05}"/>
             <button class="btn" id="ft-probe" style="padding:3px 9px;font-size:11.5px" title="Проверить чтение WorldItem на текущей карте">Проверить память дропа</button>
           </div>
         </div>
@@ -1419,8 +1419,8 @@
             </div>
           `}
           <div class="row" style="gap:8px;margin-top:10px;align-items:center">
-            <span class="screen-sub">Средние затраты на карту (c, для чистого профита):</span>
-            <input class="input mono" id="ft-def-cost" type="number" style="width:68px" value="${c.defaultCostChaos ?? 10}"/>
+            <span class="screen-sub">Затраты на карту (c, 0 = свои карты):</span>
+            <input class="input mono" id="ft-def-cost" type="number" min="0" step="1" style="width:68px" value="${c.defaultCostChaos ?? 0}"/>
           </div>
         </div>
 

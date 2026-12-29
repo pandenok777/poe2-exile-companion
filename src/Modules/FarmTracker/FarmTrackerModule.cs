@@ -82,8 +82,8 @@ public sealed class FarmTrackerModule : ICompanionModule
         {
             cfg["enabled"] = true;
             cfg["autoLootMemory"] = true;
-            cfg["minChaosToTrack"] = 0.5;
-            cfg["defaultCostChaos"] = 10.0;
+            cfg["minChaosToTrack"] = 0.05;
+            cfg["defaultCostChaos"] = 0.0;
             cfg["defaultTablets"] = new JsonArray();
             _ctx.Config.Save();
         }
@@ -407,7 +407,7 @@ public sealed class FarmTrackerModule : ICompanionModule
                 return;
             }
 
-            double minChaos = cfg["minChaosToTrack"]?.GetValue<double>() ?? 0.5;
+            double minChaos = cfg["minChaosToTrack"]?.GetValue<double>() ?? 0.05;
             var artMap = BuildUniqueArtMap();
 
             lock (_lock)
@@ -608,7 +608,7 @@ public sealed class FarmTrackerModule : ICompanionModule
             _autoLootCountCurrentMap = 0;
 
             var cfg = _ctx.Config.GetModuleSection(Id);
-            double defaultCostChaos = cfg["defaultCostChaos"]?.GetValue<double>() ?? 10.0;
+            double defaultCostChaos = cfg["defaultCostChaos"]?.GetValue<double>() ?? 0.0;
             var defTablets = cfg["defaultTablets"]?.AsArray()
                 .Select(x => x?.GetValue<string>() ?? "")
                 .Where(x => x.Length > 0).ToList() ?? new List<string>();
