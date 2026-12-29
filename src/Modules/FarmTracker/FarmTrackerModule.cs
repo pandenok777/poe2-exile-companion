@@ -275,7 +275,18 @@ public sealed class FarmTrackerModule : ICompanionModule
         }
     }
 
-    public void Dispose() => _pollTimer?.Dispose();
+    public void Dispose()
+    {
+        _pollTimer?.Dispose();
+        lock (_lock)
+        {
+            if (_currentRun is not null && _currentRun.ActiveSeconds >= 15)
+            {
+                FinalizeCurrentRunLocked();
+                SaveStatsLocked();
+            }
+        }
+    }
 
     private bool IsTrackingEnabled() =>
         _ctx.Config.GetModuleSection(Id)["enabled"]?.GetValue<bool>() ?? true;
@@ -365,6 +376,12 @@ public sealed class FarmTrackerModule : ICompanionModule
 
         lock (_lock)
         {
+            // Авто-завершение карты, если игрок вернулся в Убежище и находится там > 90 сек
+            if (_inHideout && _currentRun is not null && (DateTime.UtcNow - _stateSinceUtc).TotalSeconds >= 90)
+            {
+                FinalizeCurrentRunLocked();
+                SaveStatsLocked();
+            }
             if (_inHideout || _currentRun is null)
             {
                 _autoLootStatus = _inHideout ? "В убежище (пауза)" : "Ожидание входа на карту...";

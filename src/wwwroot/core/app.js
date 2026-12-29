@@ -1397,32 +1397,29 @@
       <div class="grid-2" style="margin-bottom:12px">
         <div class="card">
           <div class="card-title">
-            <span>${cur ? `Текущая карта: T${cur.tier} ${cur.mapName}` : (d.inHideout ? 'Статус: В убежище (ожидание новой карты)' : 'Нет активной карты')}</span>
-            ${cur ? `<button class="btn" id="ft-finish" style="padding:2px 8px;font-size:11px">Завершить карту</button>` : ''}
+            <span>${cur ? `Сейчас на карте: T${cur.tier} ${cur.mapName}` : (d.inHideout ? 'Статус: В убежище (ожидание новой карты)' : 'Ожидание новой карты')}</span>
+            ${cur ? `<span class="mono" style="color:#34D399;font-weight:700">+${Math.round((cur.revenueDiv || 0) * (d.divToChaos || 25))} c (${cur.revenueDiv ?? 0} div)</span>` : ''}
           </div>
-          <div class="screen-sub" style="margin-bottom:6px">Активности на карте (Ритуал и суб-зоны определяются сами, можно отметить вручную):</div>
-          <div class="row" style="gap:5px;flex-wrap:wrap;margin-bottom:10px">
-            ${allActs.map(a => {
-              const active = (cur?.activities || []).includes(a);
-              return `<button class="btn ${active ? 'btn-primary' : ''}" data-ft-act="${a}" style="padding:2px 8px;font-size:11px">${a}</button>`;
-            }).join('')}
-          </div>
-          <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">
-            <input class="input mono" id="ft-loot-amt" type="number" step="0.1" placeholder="Сумма" style="width:78px"/>
-            <select class="select" id="ft-loot-cur" style="width:70px">
-              <option value="div">div</option>
-              <option value="c">c</option>
-              <option value="ex">ex</option>
-            </select>
-            <input class="input" id="ft-loot-note" placeholder="Что выпало (опц.)" style="flex:1;min-width:110px"/>
-            <button class="btn btn-primary" id="ft-add-loot">+ Лут</button>
-            <button class="btn" id="ft-add-cost" title="Записать затраты на карту/плитки">- Затраты</button>
-          </div>
-          ${d.lastPricedItem && d.lastPricedDiv > 0 ? `
-            <button class="btn" id="ft-add-last-pc" style="font-size:11.5px;width:100%">+ Записать из Прайс-чекера: <b>${d.lastPricedItem}</b> (${d.lastPricedDiv} div)</button>
-          ` : ''}
-          <div class="row" style="gap:8px;margin-top:8px;align-items:center">
-            <span class="screen-sub">Средние затраты на карту (c):</span>
+          ${cur ? `
+            <div class="screen-sub" style="margin-bottom:6px">Авто-обнаруженные активности:</div>
+            <div class="row" style="gap:5px;flex-wrap:wrap;margin-bottom:10px">
+              ${(cur.activities || []).length > 0
+                ? cur.activities.map(a => `<span class="pc-tier" style="background:rgba(212,168,83,0.18);color:var(--accent);border-color:rgba(212,168,83,0.45)">${a}</span>`).join('')
+                : '<span class="screen-sub">Обычная карта (Ритуал, Бездна и др. появятся сами при встрече)</span>'}
+            </div>
+            <div class="screen-sub" style="margin-bottom:4px">Авто-зафиксированный дроп на этой карте:</div>
+            <div style="max-height:110px;overflow-y:auto;font-size:11.5px;display:flex;flex-direction:column;gap:3px">
+              ${(cur.lootNotes || []).length > 0
+                ? cur.lootNotes.slice().reverse().map(n => `<div class="mono" style="color:var(--text)">• ${n}</div>`).join('')
+                : '<div class="screen-sub">Пока нет ценного дропа (выше порога в хаосах)</div>'}
+            </div>
+          ` : `
+            <div class="screen-sub" style="margin-bottom:10px">
+              Трекер полностью автоматический: сам фиксирует вход на карту, тир, время, активности (Ритуал, Бездна, Разлом, Делириум и др.), выпавший лут из памяти (без дублей) и завершает карту при смене локации или через 90 сек в Убежище.
+            </div>
+          `}
+          <div class="row" style="gap:8px;margin-top:10px;align-items:center">
+            <span class="screen-sub">Средние затраты на карту (c, для чистого профита):</span>
             <input class="input mono" id="ft-def-cost" type="number" style="width:68px" value="${c.defaultCostChaos ?? 10}"/>
           </div>
         </div>
@@ -1509,27 +1506,6 @@
     document.getElementById('ft-reset').onclick = async () => {
       if (!confirm('Сбросить всю накопленную статистику фарма?')) return;
       const r = await ipc.call('farm.resetStats');
-      toast(r.message);
-      renderFarmTracker(host);
-    };
-    const finBtn = document.getElementById('ft-finish');
-    if (finBtn) finBtn.onclick = async () => { const r = await ipc.call('farm.finishCurrentMap'); toast(r.message); renderFarmTracker(host); };
-    host.querySelectorAll('[data-ft-act]').forEach(b => {
-      b.onclick = async () => { await ipc.call('farm.toggleActivity', { activity: b.dataset.ftAct }); renderFarmTracker(host); };
-    });
-    const submitLoot = async (isCost) => {
-      const amount = +document.getElementById('ft-loot-amt').value;
-      const currency = document.getElementById('ft-loot-cur').value;
-      const note = document.getElementById('ft-loot-note').value;
-      const r = await ipc.call('farm.logLoot', { amount, currency, note, isCost });
-      toast(r.message);
-      if (r.ok) renderFarmTracker(host);
-    };
-    document.getElementById('ft-add-loot').onclick = () => submitLoot(false);
-    document.getElementById('ft-add-cost').onclick = () => submitLoot(true);
-    const addPc = document.getElementById('ft-add-last-pc');
-    if (addPc) addPc.onclick = async () => {
-      const r = await ipc.call('farm.logLoot', { amount: d.lastPricedDiv, currency: 'div', note: d.lastPricedItem, isCost: false });
       toast(r.message);
       renderFarmTracker(host);
     };
