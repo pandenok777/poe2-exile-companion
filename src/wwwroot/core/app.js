@@ -1164,7 +1164,7 @@
     const catalog = d.catalog || [];
     const lang = state.rxLang || c.lang || 'ru';
     const tab = state.rxTab || 'waystones';
-    const selected = new Set(Array.isArray(c.selectedIds) ? c.selectedIds : ['ws_no_regen', 'ws_max_res', 'ws_temp_chains', 'ws_rarity']);
+    const selected = new Set(Array.isArray(c.selectedIds) ? c.selectedIds : ['ws_less_rec', 'ws_max_res', 'ws_temp_chains', 'ws_rarity']);
     const minTier = c.minTier || '15+';
     const savedPresets = Array.isArray(c.savedPresets) ? c.savedPresets : [];
 
@@ -1172,9 +1172,9 @@
       const pick = (grp) => catalog.filter(t => t.group === grp && selected.has(t.id)).map(t => lang === 'ru' ? t.ru : t.en);
       const parts = [];
       if (tab === 'waystones') {
-        if (minTier === '16') parts.push(lang === 'ru' ? '"уровень камня пути: 16"' : '"waystone tier: 16"');
-        else if (minTier === '15+') parts.push(lang === 'ru' ? '"уровень камня пути: (15|16)"' : '"waystone tier: (15|16)"');
-        else if (minTier === '14+') parts.push(lang === 'ru' ? '"уровень камня пути: (14|15|16)"' : '"waystone tier: (14|15|16)"');
+        if (minTier === '16') parts.push(lang === 'ru' ? '"ур\\. 16"' : '"tier 16"');
+        else if (minTier === '15+') parts.push(lang === 'ru' ? '"ур\\. (15|16)"' : '"tier (15|16)"');
+        else if (minTier === '14+') parts.push(lang === 'ru' ? '"ур\\. (14|15|16)"' : '"tier (14|15|16)"');
         const bad = pick('ws_bad');
         const good = pick('ws_good');
         if (bad.length > 0) parts.push(`"!${bad.join('|')}"`);
