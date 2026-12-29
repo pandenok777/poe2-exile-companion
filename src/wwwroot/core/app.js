@@ -432,7 +432,7 @@
           </div>
           <div class="field" style="margin-top:10px;display:flex;flex-direction:column;gap:6px">
             <label><input type="checkbox" id="af-keep-unk" ${cfg.keepUnknownNewPatchItems !== false ? 'checked' : ''}/> Патч-защита: не скрывать новые неизвестные предметы до обновления базы</label>
-            <label><input type="checkbox" id="af-lvl20-skills" ${cfg.highlightLvl20SkillGear !== false ? 'checked' : ''}/> <b>Умения 20 ур. → дорогой тир (S/A):</b> посохи/жезлы/скипетры ilvl 81+/82+/84+ (включая Звенящий посох, всех редкостей, не только Тир 5) + Uncut-камни 20 ур.</label>
+            <label><input type="checkbox" id="af-lvl20-skills" ${cfg.highlightLvl20SkillGear !== false ? 'checked' : ''}/> <b>Умения 20 ур. → дорогой тир (S / S+):</b> только посохи/жезлы/скипетры ilvl 84+ (20 ур. умения, всех редкостей, без спама 18–19 ур.) + Uncut-камни 20 ур.</label>
             <label><input type="checkbox" id="af-top-bases" ${cfg.highlightTopEndgameBases !== false ? 'checked' : ''}/> <b>Максимальные эндгейм-базы (ilvl 82+):</b> T1 базы оружия/брони, Breach Ring, топовые кольца/амулеты/пояса, Exceptional (Q21+, 2+ сокета 1H / 3+ 2H), фласки и обереги ilvl 83+</label>
           </div>
         </div>

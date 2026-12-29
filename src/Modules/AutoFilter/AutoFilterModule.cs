@@ -457,7 +457,7 @@ public sealed class AutoFilterModule : ICompanionModule
             }, "A", true);
         }
 
-        // 5b. Level 20 Granted Skills (Staves / Wands / Sceptres) & Level 20 Uncut Gems
+        // 5b. Level 20 Granted Skills (Staves / Wands / Sceptres — ONLY ilvl 84+!) & Level 20 Uncut Gems
         bool highlightLvl20Skills = cfg["highlightLvl20SkillGear"]?.GetValue<bool>() ?? true;
         if (highlightLvl20Skills)
         {
@@ -466,13 +466,8 @@ public sealed class AutoFilterModule : ICompanionModule
                 "BaseType \"Uncut Skill Gem\" \"Uncut Spirit Gem\"",
                 "GemLevel >= 20"
             }, "S+", true);
-            WriteShowBlock("Uncut Skill / Spirit Gems Level 19", new[]
-            {
-                "BaseType \"Uncut Skill Gem\" \"Uncut Spirit Gem\"",
-                "GemLevel == 19"
-            }, "A", true);
 
-            // В PoE 2 уровень даруемого умения на посохах/жезлах/скипетрах определяется ItemLevel (ilvl 81+/82+/84+ → 20 ур. умения, 5 гнёзд поддержки)
+            // В PoE 2 ilvl 81 даёт лишь 18 ур. умения, ilvl 82–83 — 19 ур., и только ilvl 84+ гарантирует 20 ур. умения!
             // Показываем ВСЕ редкости (Normal/Magic/Rare), не только Tier 5!
             WriteShowBlock("Level 20 Granted Skill Gear (Staves / Wands / Sceptres ilvl 84+, all rarities)", new[]
             {
@@ -480,30 +475,6 @@ public sealed class AutoFilterModule : ICompanionModule
                 "Rarity Normal Magic Rare",
                 "ItemLevel >= 84"
             }, "S", true);
-
-            var topCasterSkillBases = new[]
-            {
-                "Chiming Staff", "Paralysing Staff", "Voltaic Staff", "Gelid Staff", "Pyrophyte Staff", "Reaping Staff",
-                "Dueling Wand", "Galvanic Wand", "Withered Wand", "Siphoning Wand", "Attuned Wand",
-                "Omen Sceptre", "Rattling Sceptre", "Shrine Sceptre", "Stoic Sceptre"
-            }.Where(IsValidBase).ToList();
-
-            if (topCasterSkillBases.Count > 0)
-            {
-                WriteShowBlock("Top Caster Bases with High/Lvl 20 Granted Skill (ilvl 82+, all rarities — incl. Chiming Staff)", new[]
-                {
-                    "Rarity Normal Magic Rare",
-                    "ItemLevel >= 82",
-                    $"BaseType == {string.Join(" ", topCasterSkillBases.Select(x => $"\"{x}\""))}"
-                }, "S", true);
-            }
-
-            WriteShowBlock("High-ilvl Caster Weapons (Staves / Wands / Sceptres ilvl 81+, all rarities)", new[]
-            {
-                "Class == \"Staves\" \"Wands\" \"Sceptres\"",
-                "Rarity Normal Magic Rare",
-                "ItemLevel >= 81"
-            }, "A", true);
         }
 
         // 5c. Top Endgame Crafting Bases (ilvl 82+, Normal / Magic / Rare — not only Tier 5!)
