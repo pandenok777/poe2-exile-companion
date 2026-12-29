@@ -22,7 +22,9 @@ public sealed record CampaignStepDef(
 public sealed class CampaignProgressStore
 {
     public int CurrentAct { get; set; } = 1;
-    public string CurrentZone { get; set; } = "Берег (Ожидание входа)";
+    public string CurrentStepId { get; set; } = "";
+    public string CurrentZone { get; set; } = "Ожидание входа в локацию кампании";
+    public int CurrentZoneLevel { get; set; }
     public string CurrentLayoutHint { get; set; } = "";
     public DateTime StartedAtUtc { get; set; } = DateTime.UtcNow;
     public HashSet<string> CompletedStepIds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
@@ -254,7 +256,25 @@ public sealed class CampaignTrackerModule : ICompanionModule
                 if (!path.Equals(_trackedLogPath, StringComparison.OrdinalIgnoreCase) || _logOffset < 0 || fs.Length < _logOffset)
                 {
                     _trackedLogPath = path;
-                    _logOffset = fs.Length;
+                    // При первом подключении читаем последние ~64 КБ лога, чтобы сразу подхватить текущую зону и уже пройденные шаги сессии!
+                    long startPos = Math.Max(0, fs.Length - 65536);
+                    fs.Seek(startPos, SeekOrigin.Begin);
+                    using var srInit = new StreamReader(fs, System.Text.Encoding.UTF8, true, 4096, leaveOpen: true);
+                    if (startPos > 0) srInit.ReadLine(); // пропустить обрезанную первую строку
+                    var initLines = new List<string>();
+                    while (!srInit.EndOfStream)
+                    {
+                        var l = srInit.ReadLine();
+                        if (l is not null) initLines.Add(l);
+                    }
+                    _logOffset = fs.Position;
+                    lock (_lock)
+                    {
+                        bool changed = false;
+                        foreach (var l in initLines)
+                            if (ProcessCampaignLogLineLocked(l)) changed = true;
+                        if (changed) SaveProgressLocked();
+                    }
                 }
                 else if (fs.Length > _logOffset)
                 {
@@ -309,22 +329,29 @@ public sealed class CampaignTrackerModule : ICompanionModule
             }
         }
 
-        // 2. Авто-определение зоны и авто-закрытие предыдущих обязательных шагов
+        // 2. Авто-определение зоны и авто-закрытие предыдущей пройденной зоны + предыдущих обязательных шагов
         var m = RxGenArea.Match(line);
         if (!m.Success) return changed;
 
+        int zoneLvl = int.TryParse(m.Groups[1].Value, out var lv) ? lv : 0;
         string area = m.Groups[2].Value;
         var matchedStep = Steps.FirstOrDefault(s =>
             s.ZoneCodes.Any(zc => area.Contains(zc, StringComparison.OrdinalIgnoreCase)));
 
         if (matchedStep is not null)
         {
+            // Если игрок перешёл из другой зоны кампании в новую — автоматически считаем предыдущую зону пройденной!
+            if (!string.IsNullOrEmpty(_store.CurrentStepId) && _store.CurrentStepId != matchedStep.Id)
+                _store.CompletedStepIds.Add(_store.CurrentStepId);
+
             _store.CurrentAct = matchedStep.Act;
+            _store.CurrentStepId = matchedStep.Id;
             _store.CurrentZone = matchedStep.ZoneName;
+            _store.CurrentZoneLevel = zoneLvl;
             _store.CurrentLayoutHint = matchedStep.LayoutHint;
 
-            // Автоматически закрываем все предыдущие обязательные сюжетные шаги более раннего порядка в этом акте и прошлых актах!
-            foreach (var prev in Steps.Where(s => !s.IsOptional && (s.Act < matchedStep.Act || (s.Act == matchedStep.Act && s.Order < matchedStep.Order))))
+            // Автоматически закрываем все более ранние шаги этого и прошлых актов
+            foreach (var prev in Steps.Where(s => s.Act < matchedStep.Act || (s.Act == matchedStep.Act && s.Order < matchedStep.Order)))
                 _store.CompletedStepIds.Add(prev.Id);
 
             changed = true;
@@ -386,14 +413,24 @@ public sealed class CampaignTrackerModule : ICompanionModule
     {
         var elapsed = DateTime.UtcNow - _store.StartedAtUtc;
         var allBonuses = Steps.Where(s => !string.IsNullOrEmpty(s.PermanentBonus)).ToList();
+        var curStep = Steps.FirstOrDefault(s => s.Id == _store.CurrentStepId)
+            ?? Steps.FirstOrDefault(s => s.Act == _store.CurrentAct && !_store.CompletedStepIds.Contains(s.Id));
+        var nextStep = curStep is not null
+            ? Steps.FirstOrDefault(s => (s.Act == curStep.Act && s.Order > curStep.Order) || s.Act == curStep.Act + 1)
+            : null;
         return new
         {
             config = _ctx.Config.GetModuleSection(Id).DeepClone(),
             enabled = IsEnabled(),
             preview = _pinnedPreview,
             currentAct = _store.CurrentAct,
+            currentStepId = _store.CurrentStepId,
             currentZone = _store.CurrentZone,
+            currentZoneLevel = _store.CurrentZoneLevel,
             currentLayoutHint = _store.CurrentLayoutHint,
+            currentGoal = curStep?.Title ?? "",
+            currentBonus = curStep?.PermanentBonus ?? "",
+            nextGoal = nextStep is not null ? $"{nextStep.ZoneName} — {nextStep.Title}" : "Эндгейм / Атлас",
             timerText = $"{(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}",
             completedCount = _store.CompletedStepIds.Count,
             totalCount = Steps.Length,
@@ -409,6 +446,7 @@ public sealed class CampaignTrackerModule : ICompanionModule
                 hint = s.LayoutHint,
                 bonus = s.PermanentBonus ?? "",
                 optional = s.IsOptional,
+                isCurrent = s.Id == _store.CurrentStepId,
                 done = _store.CompletedStepIds.Contains(s.Id)
             }).ToArray()
         };

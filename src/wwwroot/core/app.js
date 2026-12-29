@@ -1543,24 +1543,26 @@
       <div class="grid-2" style="margin-bottom:12px">
         <div class="card card-gold">
           <div class="card-title">
-            <span>Текущая зона: ${d.currentZone || '—'}</span>
+            <span>Сейчас: ${d.currentZone || '—'}${d.currentZoneLevel ? ` (ур. ${d.currentZoneLevel})` : ''}</span>
             <span class="mono" style="color:var(--accent)">⏱ ${d.timerText || '00:00:00'}</span>
           </div>
-          <div style="font-size:12.5px;color:#38BDF8;margin-bottom:8px">
-            ${d.currentLayoutHint ? `→ <b>Ориентир:</b> ${d.currentLayoutHint}` : 'Войдите в локацию кампании в PoE 2 — подсказка генерации появится автоматически.'}
+          ${d.currentGoal ? `<div style="font-size:13px;font-weight:700;margin-bottom:4px">▶ ${d.currentGoal}${d.currentBonus ? ` <span class="pc-tier" style="background:rgba(52,211,153,0.16);color:#34D399;border-color:rgba(52,211,153,0.4)">${d.currentBonus}</span>` : ''}</div>` : ''}
+          <div style="font-size:12.5px;color:#38BDF8;margin-bottom:6px">
+            ${d.currentLayoutHint ? `→ <b>Куда бежать:</b> ${d.currentLayoutHint}` : 'Войдите в локацию кампании в PoE 2 — трекер сам определит зону, цель и ориентиры.'}
           </div>
+          <div class="screen-sub" style="margin-bottom:6px">Далее: <b>${d.nextGoal || '—'}</b></div>
           <div class="row" style="gap:12px;font-size:12px">
-            <span>Общий прогресс: <b>${d.completedCount}/${d.totalCount}</b></span>
-            <span>Постоянные бонусы (очки/дух/резисты): <b style="color:#34D399">${d.bonusesDone}/${d.bonusesTotal}</b></span>
+            <span>Авто-прогресс: <b>${d.completedCount}/${d.totalCount}</b></span>
+            <span>Постоянные бонусы: <b style="color:#34D399">${d.bonusesDone}/${d.bonusesTotal}</b></span>
           </div>
         </div>
 
         <div class="card">
-          <div class="card-title">Настройки трекера и оверлея</div>
+          <div class="card-title">Настройки авто-трекера и оверлея</div>
           <div style="display:flex;flex-direction:column;gap:6px;font-size:12px">
             <label><input type="checkbox" id="cp-show-ov" ${c.showOverlay !== false ? 'checked' : ''}/> Показывать компактный оверлей поверх игры</label>
             <label><input type="checkbox" id="cp-only-poe" ${c.onlyWhenPoeActive !== false ? 'checked' : ''}/> Скрывать оверлей, когда PoE 2 свёрнута</label>
-            <label><input type="checkbox" id="cp-hide-done" ${hideDone ? 'checked' : ''}/> Скрывать выполненные квесты (показывать только актуальное)</label>
+            <label><input type="checkbox" id="cp-hide-done" ${hideDone ? 'checked' : ''}/> Скрывать пройденные этапы (только актуальное)</label>
             <label><input type="checkbox" id="cp-only-bonus" ${onlyBonuses ? 'checked' : ''}/> Режим «Только постоянные бонусы» (+очки умений, дух, резисты)</label>
             <label class="row" style="gap:8px;margin-top:2px">
               <span>Прозрачность оверлея:</span>
@@ -1575,20 +1577,28 @@
       </div>
 
       <div class="card">
-        <div class="card-title">Актуальные шаги — ${actTabs.find(x => x[0] === curAct)?.[1] || ''}</div>
-        ${steps.length === 0 ? '<div class="screen-sub" style="color:#34D399">Все отображаемые шаги этого акта выполнены! Переходите к следующему акту.</div>' : `
+        <div class="card-title">Автоматический маршрут — ${actTabs.find(x => x[0] === curAct)?.[1] || ''} (отмечается само по Client.txt)</div>
+        ${steps.length === 0 ? '<div class="screen-sub" style="color:#34D399">Все актуальные этапы этого акта пройдены автоматически! Переходите к следующему акту.</div>' : `
           <div style="display:flex;flex-direction:column;gap:6px">
-            ${steps.map(s => `
-              <label class="row" style="justify-content:space-between;padding:7px 9px;border-radius:6px;background:rgba(255,255,255,0.03);cursor:pointer;opacity:${s.done ? '0.5' : '1'}">
-                <div class="row" style="gap:8px;align-items:flex-start">
-                  <input type="checkbox" class="cp-step-cb" data-step-id="${s.id}" ${s.done ? 'checked' : ''} style="margin-top:2px"/>
+            ${steps.map(s => {
+              const badge = s.isCurrent
+                ? '<span style="font-size:10.5px;padding:1px 6px;border-radius:4px;background:rgba(212,168,83,0.2);color:var(--accent);font-weight:700;white-space:nowrap">▶ СЕЙЧАС</span>'
+                : s.done
+                ? '<span style="font-size:10.5px;padding:1px 6px;border-radius:4px;background:rgba(52,211,153,0.16);color:#34D399;white-space:nowrap">✓ Пройдено</span>'
+                : '<span style="font-size:10.5px;padding:1px 6px;border-radius:4px;background:rgba(255,255,255,0.06);color:var(--muted);white-space:nowrap">• Впереди</span>';
+              const borderLeft = s.isCurrent ? 'border-left:3px solid var(--accent);background:rgba(212,168,83,0.08);' : 'background:rgba(255,255,255,0.03);';
+              return `
+              <div class="row" style="justify-content:space-between;padding:7px 10px;border-radius:6px;${borderLeft}opacity:${s.done ? '0.52' : '1'}">
+                <div class="row" style="gap:9px;align-items:flex-start">
+                  ${badge}
                   <div>
                     <div style="font-size:12.5px;font-weight:600;${s.done ? 'text-decoration:line-through' : ''}">${s.title}</div>
                     <div class="screen-sub">${s.zone} · <span style="color:#38BDF8">${s.hint}</span></div>
                   </div>
                 </div>
                 ${s.bonus ? `<span class="pc-tier" style="background:rgba(52,211,153,0.16);color:#34D399;border-color:rgba(52,211,153,0.4);white-space:nowrap">${s.bonus}</span>` : ''}
-              </label>`).join('')}
+              </div>`;
+            }).join('')}
           </div>`}
       </div>
     `;
@@ -1609,7 +1619,6 @@
       renderCampaignTracker(host);
     };
     host.querySelectorAll('[data-cp-act]').forEach(b => b.onclick = async () => { await ipc.call('campaign.setAct', { act: +b.dataset.cpAct }); renderCampaignTracker(host); });
-    host.querySelectorAll('.cp-step-cb').forEach(cb => cb.onchange = async () => { await ipc.call('campaign.toggleStep', { stepId: cb.dataset.stepId }); renderCampaignTracker(host); });
   }
 
   // ==================== MODULE: GAME TWEAKS ====================
