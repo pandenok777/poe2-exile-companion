@@ -296,25 +296,114 @@
     const soundMode = cfg.soundMode || 'random';
 
     const rgba = (a) => `rgba(${a[0]},${a[1]},${a[2]},${(a[3] ?? 255) / 255})`;
-    const samples = [
-      ['S+', 'Mirror of Kalandra'],
-      ['S', 'Divine Orb'],
-      ['A', 'Perfect Jeweller\'s Orb'],
-      ['A', 'Precursor Tablet'],
-      ['B', 'Waystone (Tier 15)'],
-      ['B', 'Exceptional Crescent Dagger'],
-      ['C', '1420 Gold']
-    ];
+    const beamColorMap = {
+      beam_gold: '#F59E0B', beam_red: '#EF4444', beam_cyan: '#22D3EE', beam_green: '#34D399', beam_pink: '#F472B6',
+      Yellow: '#F59E0B', Red: '#EF4444', Orange: '#FB923C', Cyan: '#22D3EE', Blue: '#38BDF8', Green: '#34D399', Pink: '#F472B6', White: '#E5E7EB', Grey: '#9CA3AF'
+    };
+    const iconGlyph = (ic) => {
+      if (!ic) return '';
+      const ch = ic.shape === 'Star' ? '★' : ic.shape === 'Diamond' ? '◆' : '●';
+      const col = beamColorMap[ic.color] || '#F59E0B';
+      return `<span style="color:${col};font-size:0.85em;line-height:1">${ch}</span>`;
+    };
+    const catSamples = {
+      currency:    { expensive: 'Divine Orb',            medium: 'Chaos Orb',            cheap: 'Orb of Augmentation' },
+      gold:        { expensive: '2450 Gold',             medium: '720 Gold',             cheap: '140 Gold' },
+      uniques:     { expensive: 'Heavy Belt (Unique)',   medium: 'Stellar Amulet (Uniq)',cheap: 'Iron Ring (Unique)' },
+      rares:       { expensive: 'Chiming Staff (T5)',    medium: 'Vile Robe (T4)',       cheap: 'Rare Armour (T2)' },
+      white_bases: { expensive: 'Stellar Amulet (Base)', medium: 'Breach Ring (ilvl82)', cheap: 'Normal Base' },
+      tablets:     { expensive: 'Breach Precursor Tablet',medium: 'Precursor Tablet',    cheap: 'Irradiated Tablet' },
+      waystones:   { expensive: 'Waystone (Tier 15)',    medium: 'Waystone (Tier 13)',   cheap: 'Waystone (Tier 8)' },
+      jewels:      { expensive: 'Time-Lost Diamond',     medium: 'Sapphire Jewel',       cheap: 'Cobalt Jewel' },
+      gems:        { expensive: 'Uncut Skill Gem (20)',  medium: 'Uncut Spirit Gem (19)',cheap: 'Uncut Skill Gem (15)' },
+      runes:       { expensive: 'Soul Core of Azcapa',   medium: 'Greater Iron Rune',    cheap: 'Lesser Rune' },
+      essences:    { expensive: 'Greater Essence',       medium: 'Essence of Haste',     cheap: 'Lesser Essence' },
+      league:      { expensive: 'Audience with the King',medium: 'Breach Splinter ×15',  cheap: 'Simulacrum Splinter' },
+      flasks:      { expensive: 'Ultimate Flask (Q20)',  medium: 'Ultimate Life Flask',  cheap: 'Colossal Flask' },
+      quest:       { expensive: 'Djinn Barya',           medium: 'Quest Item',           cheap: 'Quest Item' }
+    };
 
-    const previewHtml = samples.map(([tier, label]) => {
-      const t = state.workingStyle.tiers[tier] || state.workingStyle.tiers['A'];
-      const fs = Math.max(12, Math.min(23, Math.round((t.fontSize + (cfg.fontScaleOffset || 0)) * 0.48)));
+    const resolvePlateStyle = (styleTier, displayMode) => {
+      const t = state.workingStyle.tiers[styleTier] || state.workingStyle.tiers['A'];
+      const dm = displayMode || 'normal';
+      const dmDelta = dm === 'big' ? 5 : dm === 'compact' ? -5 : 0;
+      const gameFs = Math.max(18, Math.min(45, (t.fontSize || 36) + (cfg.fontScaleOffset || 0) + dmDelta));
+      const uiFs = Math.max(11, Math.min(23, Math.round(gameFs * 0.49)));
+      const beamCol = beamColorMap[dm] || (t.beam ? (beamColorMap[t.beam] || t.beam.toLowerCase()) : null);
+      return { t, dm, gameFs, uiFs, beamCol };
+    };
+
+    const renderGroundPlate = ({ label, styleTier, displayMode, show = true, soundFile = '', badge = '', cid = '', tk = '' }) => {
+      const { t, uiFs, beamCol } = resolvePlateStyle(styleTier, displayMode);
+      if (!show) {
+        return `
+          <div style="display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border:1px dashed rgba(255,255,255,0.18);border-radius:4px;opacity:0.42;font-size:11px;color:var(--muted);text-decoration:line-through">
+            <span>${label}</span>
+            <span style="text-decoration:none;font-size:10px;padding:0 4px;border-radius:3px;background:rgba(239,68,68,0.2);color:#fca5a5">СКРЫТО</span>
+          </div>`;
+      }
+      const glow = beamCol ? `box-shadow: 0 0 14px ${beamCol}44;` : '';
       return `
-        <div class="loot-plate" data-play-tier="${tier}" style="font-size:${fs}px;color:${rgba(t.text)};border-color:${rgba(t.border)};background:${rgba(t.bg)}">
-          ${t.beam ? `<div class="loot-beam" style="background:${t.beam.toLowerCase()}"></div>` : ''}
+        <div class="loot-plate" data-play-tier="${styleTier}" data-play-sound="${(soundFile || '').replace(/"/g, '&quot;')}" data-play-cid="${cid}" data-play-tk="${tk}"
+             style="font-size:${uiFs}px;color:${rgba(t.text)};border-color:${rgba(t.border)};background:${rgba(t.bg)};${glow}">
+          ${beamCol ? `<div class="loot-beam" style="background:linear-gradient(to top, ${beamCol}, transparent);width:6px;opacity:0.55"></div>` : ''}
+          ${iconGlyph(t.icon)}
           <span>${label}</span>
+          ${badge ? `<span style="font-size:10px;opacity:0.8;font-family:var(--font-mono);font-weight:500">(${badge})</span>` : ''}
         </div>`;
-    }).join('');
+    };
+
+    const matNow = cfg.categoryMatrix || {};
+    if (!state.afPreviewMode) state.afPreviewMode = 'map';
+    if (!state.afPreviewCat || !matNow[state.afPreviewCat]) state.afPreviewCat = 'currency';
+
+    let previewHtml = '';
+    let previewSubtitle = state.workingStyle.name;
+
+    if (state.afTab === 'matrix') {
+      if (state.afPreviewMode === 'cat' && matNow[state.afPreviewCat]) {
+        const cObj = matNow[state.afPreviewCat];
+        const sMap = catSamples[state.afPreviewCat] || { expensive: cObj.name + ' (Топ)', medium: cObj.name + ' (Сред.)', cheap: cObj.name + ' (Деш.)' };
+        previewSubtitle = cObj.name;
+        previewHtml = [['expensive', 'Дорогое'], ['medium', 'Среднее'], ['cheap', 'Дешёвое']].map(([tk, tLbl]) => {
+          const r = cObj[tk] || { show: true, minValue: 0, styleTier: 'B', displayMode: 'normal', soundFile: '' };
+          const unit = cObj.unit && cObj.unit !== '—' ? `от ${r.minValue ?? 0} ${cObj.unit}` : tLbl;
+          return `
+            <div style="display:flex;flex-direction:column;align-items:center;gap:3px;width:100%">
+              <div style="font-size:10.5px;color:var(--muted)">${tLbl} · ${unit} · стиль <b>${r.styleTier}</b></div>
+              ${renderGroundPlate({ label: sMap[tk], styleTier: r.styleTier, displayMode: r.displayMode, show: !!r.show, soundFile: r.soundFile, cid: state.afPreviewCat, tk })}
+            </div>`;
+        }).join('');
+      } else {
+        previewSubtitle = 'Живой микс из Матрицы';
+        const mixList = [
+          ['currency', 'expensive', 'Divine Orb'],
+          ['uniques', 'expensive', 'Heavy Belt (Unique)'],
+          ['gems', 'expensive', 'Uncut Skill Gem (20)'],
+          ['currency', 'medium', 'Chaos Orb'],
+          ['rares', 'expensive', 'Chiming Staff (T5)'],
+          ['tablets', 'medium', 'Precursor Tablet'],
+          ['waystones', 'expensive', 'Waystone (Tier 15)'],
+          ['gold', 'expensive', '2450 Gold'],
+          ['currency', 'cheap', 'Orb of Augmentation']
+        ];
+        previewHtml = mixList.map(([cid, tk, lbl]) => {
+          const r = matNow[cid]?.[tk] || { show: true, styleTier: 'B', displayMode: 'normal', soundFile: '' };
+          return renderGroundPlate({ label: lbl, styleTier: r.styleTier, displayMode: r.displayMode, show: !!r.show, soundFile: r.soundFile, cid, tk });
+        }).join('');
+      }
+    } else {
+      const samples = [
+        ['S+', 'Mirror of Kalandra'],
+        ['S', 'Divine Orb'],
+        ['A', 'Perfect Jeweller\'s Orb'],
+        ['A', 'Precursor Tablet'],
+        ['B', 'Waystone (Tier 15)'],
+        ['B', 'Exceptional Crescent Dagger'],
+        ['C', '1420 Gold']
+      ];
+      previewHtml = samples.map(([tier, label]) => renderGroundPlate({ label, styleTier: tier, displayMode: 'normal', show: true })).join('');
+    }
 
     let leftBody = '';
     if (state.afTab === 'prices') {
@@ -413,11 +502,17 @@
         (lookUsers[lk] ||= []).push(lbl);
         if (row.soundFile && row.soundFile !== '__none__' && row.soundFile !== '__default__') (sndUsers[row.soundFile] ||= []).push(lbl);
       }));
-      const makeChip = (stKey, dmKey) => {
-        const stObj = state.workingStyle.tiers[stKey] || state.workingStyle.tiers['A'];
-        const bCol = beamHex[dmKey];
-        const sz = dmKey === 'big' ? '12px' : dmKey === 'compact' ? '9px' : '10.5px';
-        return `<span style="display:inline-flex;align-items:center;gap:3px;padding:1px 6px;border-radius:3px;border:1px solid ${rgba2(stObj.border)};background:${rgba2(stObj.bg)};color:${rgba2(stObj.text)};font-size:${sz};font-weight:700;white-space:nowrap">${bCol ? `<span style="width:6px;height:6px;border-radius:50%;background:${bCol};display:inline-block"></span>` : ''}${stKey}</span>`;
+      const makeChip = (cid, tk, row) => {
+        if (!row.show) {
+          return `<span class="mx-preview-chip" data-focus-cat="${cid}" style="display:inline-flex;align-items:center;justify-content:center;min-width:112px;padding:2px 7px;border-radius:3px;border:1px dashed rgba(255,255,255,0.2);background:rgba(0,0,0,0.25);color:var(--muted);font-size:10px;cursor:pointer;text-decoration:line-through" title="Клик — показать категорию в большом превью">СКРЫТО</span>`;
+        }
+        const { t, dm, beamCol } = resolvePlateStyle(row.styleTier, row.displayMode);
+        const sz = dm === 'big' ? '12.5px' : dm === 'compact' ? '9.5px' : '11px';
+        const pad = dm === 'big' ? '3px 8px' : dm === 'compact' ? '1px 5px' : '2px 7px';
+        const sampleTxt = (catSamples[cid]?.[tk] || row.styleTier).replace(/ \(.*\)$/, '');
+        const beamBar = beamCol ? `<span style="width:4px;align-self:stretch;border-radius:2px;background:${beamCol};box-shadow:0 0 6px ${beamCol};flex-shrink:0"></span>` : '';
+        const glow = beamCol ? `box-shadow:0 0 8px ${beamCol}33;` : '';
+        return `<span class="mx-preview-chip" data-focus-cat="${cid}" style="display:inline-flex;align-items:center;gap:4px;min-width:112px;max-width:145px;padding:${pad};border-radius:3px;border:1.5px solid ${rgba2(t.border)};background:${rgba2(t.bg)};color:${rgba2(t.text)};font-family:var(--font-display,Georgia,serif);font-size:${sz};font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;${glow}" title="Стиль ${row.styleTier} · ${dm} · Клик — показать в большом превью">${beamBar}${iconGlyph(t.icon)}<span style="overflow:hidden;text-overflow:ellipsis">${sampleTxt}</span></span>`;
       };
       leftBody = `
         <div class="card">
@@ -449,16 +544,18 @@
                     dupSnd.length ? `Такой же звук у: ${dupSnd.join(', ')}` : ''
                   ].filter(Boolean).join('\n');
                   const warnBadge = dupTip ? `<span title="${dupTip.replace(/"/g, '&quot;')}" style="color:#F59E0B;font-weight:700;cursor:help;margin-left:2px">(!)</span>` : '';
-                  return `<tr data-mc="${cid}" data-mt="${tk}">
-                    ${idx === 0 ? `<td rowspan="3" style="vertical-align:top;padding-top:8px"><b>${cat.name}</b><div class="screen-sub">${cat.unit || ''}</div></td>` : ''}
+                  const isFocusedCat = state.afPreviewMode === 'cat' && state.afPreviewCat === cid;
+                  const rowStyle = `${!row.show ? 'opacity:0.46;' : ''}${isFocusedCat ? 'background:rgba(212,168,83,0.08);' : ''}`;
+                  return `<tr data-mc="${cid}" data-mt="${tk}" style="${rowStyle}">
+                    ${idx === 0 ? `<td rowspan="3" style="vertical-align:top;padding-top:8px;cursor:pointer;${isFocusedCat ? 'border-left:3px solid var(--accent);' : ''}" data-focus-cat="${cid}" title="Клик — показать 3 тира этой категории в большом превью справа"><b>${cat.name}</b><div class="screen-sub">${cat.unit || ''}</div></td>` : ''}
                     <td><span class="pc-tier">${tLbl}</span>${warnBadge}</td>
                     <td style="text-align:center"><input type="checkbox" class="mx-show" ${row.show ? 'checked' : ''}/></td>
                     <td><input class="input mono mx-min" type="number" style="width:52px;padding:2px 4px" value="${row.minValue ?? 0}"/></td>
                     <td><select class="select mx-style" style="padding:2px 3px;font-size:11px">${styleTiers.map(st => `<option value="${st}" ${row.styleTier === st ? 'selected' : ''}>${st}</option>`).join('')}</select></td>
                     <td>
-                      <div class="row" style="gap:4px;flex-wrap:nowrap">
-                        ${makeChip(row.styleTier, row.displayMode || 'normal')}
-                        <select class="select mx-display" style="padding:2px 3px;font-size:11px;max-width:98px">${displayModes.map(([dm, dLbl]) => `<option value="${dm}" ${(row.displayMode || 'normal') === dm ? 'selected' : ''}>${dLbl}</option>`).join('')}</select>
+                      <div class="row" style="gap:5px;flex-wrap:nowrap;align-items:center">
+                        ${makeChip(cid, tk, row)}
+                        <select class="select mx-display" style="padding:2px 3px;font-size:11px;max-width:96px">${displayModes.map(([dm, dLbl]) => `<option value="${dm}" ${(row.displayMode || 'normal') === dm ? 'selected' : ''}>${dLbl}</option>`).join('')}</select>
                       </div>
                     </td>
                     <td>
@@ -606,8 +703,14 @@
         <div class="card card-gold">
           <div class="card-title">
             <span>Превью на полу карты (клик = звук)</span>
-            <span class="mono" style="color:var(--accent)">${state.workingStyle.name}</span>
+            <span class="mono" style="color:var(--accent)">${previewSubtitle}</span>
           </div>
+          ${state.afTab === 'matrix' ? `
+            <div class="row" style="gap:6px;margin-bottom:8px">
+              <button class="btn ${state.afPreviewMode === 'map' ? 'btn-primary' : ''}" id="btn-prev-map" style="padding:3px 8px;font-size:11px;flex:1">Живая карта (микс)</button>
+              <button class="btn ${state.afPreviewMode === 'cat' ? 'btn-primary' : ''}" id="btn-prev-cat" style="padding:3px 8px;font-size:11px;flex:1">Категория (3 тира)</button>
+            </div>
+          ` : ''}
           <div class="ground-canvas">${previewHtml}</div>
           <div class="row" style="margin-top:12px;justify-content:space-between">
             <div class="row">
@@ -625,9 +728,16 @@
     host.querySelectorAll('[data-aftab]').forEach((b) => b.onclick = () => { state.afTab = b.dataset.aftab; renderAutoFilter(host); });
     host.querySelectorAll('[data-lock]').forEach((b) => b.onclick = () => { state.locks[b.dataset.lock] = !state.locks[b.dataset.lock]; renderAutoFilter(host); });
 
-    // Click-to-play on ground loot preview (respects single_theme / random / manual!)
+    // Click-to-play on ground loot preview (respects matrix custom sound + single_theme / random / manual!)
     host.querySelectorAll('[data-play-tier]').forEach((el) => {
       el.onclick = () => {
+        const customSnd = el.dataset.playSound || '';
+        if (customSnd === '__none__') { toast('Для этой строки выбран режим «Без звука»'); return; }
+        if (customSnd === '__default__') { toast('Для этой строки используется стандартный звук PoE 2'); return; }
+        if (customSnd) {
+          playSoundFile(customSnd, el.textContent.trim(), cfg.soundVolume ?? 220);
+          return;
+        }
         const rawTier = el.dataset.playTier;
         if (soundMode === 'manual' && cfg.tierSounds?.[rawTier]) {
           playSoundFile(cfg.tierSounds[rawTier], `Тир ${rawTier}`, cfg.soundVolume ?? 220);
@@ -643,6 +753,19 @@
         const src = tierPool.length ? tierPool : pool;
         const pick = src[Math.floor(Math.random() * src.length)];
         playSoundFile(pick.file, pick.title, cfg.soundVolume ?? 220);
+      };
+    });
+
+    // Matrix preview mode & category focus
+    const prevMapBtn = document.getElementById('btn-prev-map');
+    if (prevMapBtn) prevMapBtn.onclick = () => { state.afPreviewMode = 'map'; renderAutoFilter(host); };
+    const prevCatBtn = document.getElementById('btn-prev-cat');
+    if (prevCatBtn) prevCatBtn.onclick = () => { state.afPreviewMode = 'cat'; renderAutoFilter(host); };
+    host.querySelectorAll('[data-focus-cat]').forEach(el => {
+      el.onclick = () => {
+        state.afPreviewCat = el.dataset.focusCat;
+        state.afPreviewMode = 'cat';
+        renderAutoFilter(host);
       };
     });
 
