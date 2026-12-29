@@ -446,14 +446,14 @@ public sealed class AutoFilterModule : ICompanionModule
                 "Corrupted False",
                 "Rarity Normal Magic Rare",
                 "Sockets >= 3",
-                "Class == \"Body Armours\" \"Bows\" \"Crossbows\" \"Quarterstaves\" \"Staves\" \"Talismans\" \"Two Hand Maces\""
+                "Class == \"Body Armours\" \"Bows\" \"Crossbows\" \"Quarterstaves\" \"Staves\" \"Talismans\" \"Two Hand Maces\" \"Two Hand Swords\""
             }, "S", true);
             WriteShowBlock("Exceptional 2+ Sockets (1H / Armour / Focus / Shield, all rarities)", new[]
             {
                 "Corrupted False",
                 "Rarity Normal Magic Rare",
                 "Sockets >= 2",
-                "Class == \"Boots\" \"Bucklers\" \"Foci\" \"Gloves\" \"Helmets\" \"One Hand Maces\" \"Sceptres\" \"Shields\" \"Spears\" \"Wands\""
+                "Class == \"Boots\" \"Bucklers\" \"Crest Shields\" \"Daggers\" \"Foci\" \"Gloves\" \"Helmets\" \"One Hand Maces\" \"One Hand Swords\" \"Sceptres\" \"Spears\" \"Targes\" \"Tower Shields\" \"Wands\""
             }, "A", true);
         }
 
